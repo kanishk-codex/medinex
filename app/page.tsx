@@ -1,0 +1,201 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+type DashboardStats = {
+  totalPatients: number;
+  appointments: number;
+  clinicalNotes: number;
+  aiConsultations: number;
+  database: string;
+};
+
+export default function Home() {
+  const [stats, setStats] =
+    useState<DashboardStats | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/dashboard", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error("Dashboard request failed.");
+        return response.json() as Promise<DashboardStats>;
+      })
+      .then(data => {
+        if (!controller.signal.aborted) setStats(data);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setStats(null);
+        setError("Unable to load dashboard statistics.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [refresh]);
+
+  const statistics = [
+    {
+      name: "Total Patients",
+      value: loading ? "..." : stats?.totalPatients ?? "—",
+      status: loading
+        ? "Loading..."
+        : stats
+          ? "Database connected"
+          : "Unable to retrieve count",
+      path: "/patients",
+    },
+  {
+    name: "Appointments",
+    value: loading ? "..." : stats?.appointments ?? "—",
+    status: loading
+      ? "Loading..."
+      : stats
+        ? "Database connected"
+        : "Unable to retrieve count",
+    path: "/appointments",
+},
+    {
+      name: "Clinical Notes",
+      value: loading ? "..." : stats?.clinicalNotes ?? "—",
+      status: loading
+        ? "Loading..."
+        : stats
+          ? "Database connected"
+          : "Unable to retrieve count",
+      path: "/records",
+    },
+    {
+      name: "AI Scribe Notes",
+      value: loading ? "..." : stats?.aiConsultations ?? "—",
+      status: stats ? "Saved from the scribe" : loading ? "Loading..." : "Unable to retrieve count",
+      path: "/scribe",
+    },
+  ];
+
+  return (
+    <section className="p-6">
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">
+            Clinical Dashboard
+          </h1>
+
+          <p className="text-slate-500 mt-2">
+            Welcome to your Medinex workspace.
+          </p>
+        </div>
+
+        <button
+          onClick={() => {
+            setLoading(true);
+            setError("");
+            setRefresh(value => value + 1);
+          }}
+          disabled={loading}
+          className="bg-white border border-slate-200 px-4 py-2 rounded-lg disabled:opacity-50"
+        >
+          {loading ? "Refreshing..." : "Refresh Data"}
+        </button>
+      </div>
+
+      <div className="mt-6">
+        <span
+          className={`inline-block rounded-full px-4 py-2 text-sm ${
+            stats
+              ? "bg-green-100 text-green-800"
+              : "bg-amber-100 text-amber-800"
+          }`}
+        >
+          {loading
+            ? "Checking database..."
+            : stats
+              ? "Database Online"
+              : "Database status unavailable"}
+        </span>
+      </div>
+
+      {error && (
+        <p role="alert" className="mt-4 p-3 rounded-lg bg-red-50 text-red-700">
+          {error}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mt-8">
+        {statistics.map((stat) => (
+          <Link
+            key={stat.name}
+            href={stat.path}
+            className="bg-white p-6 rounded-xl shadow-sm hover:shadow-md transition-shadow"
+          >
+            <p className="text-slate-500">
+              {stat.name}
+            </p>
+
+            <h3 className="text-4xl font-bold mt-3 text-emerald-700">
+              {stat.value}
+            </h3>
+
+            <p className="text-sm text-slate-500 mt-2">
+              {stat.status}
+            </p>
+          </Link>
+        ))}
+      </div>
+
+      <div className="bg-emerald-800 text-white p-8 rounded-xl mt-8">
+
+        <h2 className="text-2xl font-bold">
+          Medinex AI Scribe
+        </h2>
+
+        <p className="mt-3 text-emerald-100">
+          AI-powered clinical documentation
+          and consultation assistance.
+        </p>
+
+        <Link
+          href="/scribe"
+          className="inline-block bg-white/20 hover:bg-white/30 px-6 py-3 rounded-lg mt-5"
+        >
+          Open AI Scribe
+        </Link>
+
+      </div>
+
+      <div className="bg-white p-6 rounded-xl mt-8 shadow-sm">
+        <h2 className="text-xl font-bold">
+          Quick Actions
+        </h2>
+
+        <div className="flex flex-wrap gap-3 mt-5">
+
+          <Link
+            href="/patients"
+            className="bg-emerald-700 text-white px-5 py-3 rounded-lg"
+          >
+            + Register Patient
+          </Link>
+
+          <Link
+            href="/appointments"
+            className="bg-slate-100 px-5 py-3 rounded-lg"
+          >
+            View Appointments
+          </Link>
+
+        </div>
+      </div>
+
+    </section>
+  );
+}
