@@ -39,8 +39,9 @@ export default function ScribeDraft({
 
   const [reviewed, setReviewed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedRecordId, setSavedRecordId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const saved = savedRecordId !== null;
 
   async function saveDraft(
     event: FormEvent<HTMLFormElement>
@@ -116,7 +117,7 @@ export default function ScribeDraft({
         );
       }
 
-      setSaved(true);
+      setSavedRecordId(recordId);
       onSaved();
 
     } catch (cause) {
@@ -252,7 +253,7 @@ export default function ScribeDraft({
           Draft saved for {patientName}.{" "}
 
           <Link
-            href={`/records?record=${recordIdRef.current}#record-${recordIdRef.current}`}
+            href={`/records?record=${savedRecordId}#record-${savedRecordId}`}
             className="font-semibold underline"
           >
             View saved note

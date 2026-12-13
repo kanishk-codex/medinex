@@ -125,11 +125,14 @@ export default function AIScribe() {
     }
   }, [seconds, status]);
 
-  function useAudioFile(file: File | undefined) {
+  function loadAudioFile(file: File | undefined) {
     if (!file || !patientId || !consent || status !== "idle") return;
     if (!file.size || file.size > 25 * 1024 * 1024) {
       setError("Choose a nonempty recording up to 25 MB.");
       return;
+    }
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
     }
     const url = URL.createObjectURL(file);
     urlRef.current = url;
@@ -580,7 +583,7 @@ export default function AIScribe() {
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 disabled={loading || !patientId || !consent}
                 onChange={event => {
-                  useAudioFile(event.currentTarget.files?.[0]);
+                  loadAudioFile(event.currentTarget.files?.[0]);
                   event.currentTarget.value = "";
                 }} />
             </label>
