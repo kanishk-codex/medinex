@@ -15,16 +15,13 @@ import path from "node:path";
 
 const execute = promisify(execFile);
 
-const MODEL_PATH = path.join(
-  homedir(),
-  "MedinexAI",
-  "models",
-  "ggml-base.bin"
+const MODEL_PATH = process.env.MEDINEX_WHISPER_MODEL_PATH || path.join(
+  homedir(), "MedinexAI", "models", "ggml-base.bin"
 );
 
-const FFMPEG = "/opt/homebrew/bin/ffmpeg";
-const FFPROBE = "/opt/homebrew/bin/ffprobe";
-const WHISPER = "/opt/homebrew/bin/whisper-cli";
+const FFMPEG = process.env.MEDINEX_FFMPEG_PATH || "/opt/homebrew/bin/ffmpeg";
+const FFPROBE = process.env.MEDINEX_FFPROBE_PATH || "/opt/homebrew/bin/ffprobe";
+const WHISPER = process.env.MEDINEX_WHISPER_PATH || "/opt/homebrew/bin/whisper-cli";
 
 const headers = {
   "Cache-Control": "no-store",

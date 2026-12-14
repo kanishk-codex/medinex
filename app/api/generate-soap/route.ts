@@ -4,9 +4,9 @@ import { createServerSupabase } from "../../../lib/server";
 
 import { MAX_TRANSCRIPT_LENGTH, MIN_TRANSCRIPT_LENGTH } from "../../../lib/soap";
 
-const MODEL = "qwen3:4b-instruct";
+const MODEL = process.env.MEDINEX_OLLAMA_MODEL || "qwen3:4b-instruct";
 
-const OLLAMA_URL =
+const OLLAMA_URL = process.env.MEDINEX_OLLAMA_URL ||
   "http://127.0.0.1:11434/api/generate";
 
 const headers = {
