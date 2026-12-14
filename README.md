@@ -48,11 +48,13 @@ The current transcription endpoint shells out to Whisper.cpp and FFmpeg. By defa
 - `/opt/homebrew/bin/whisper-cli`
 - `~/MedinexAI/models/ggml-base.bin`
 
-Install Ollama and pull the default SOAP model with `ollama pull qwen3:4b-instruct`. SOAP generation calls `http://127.0.0.1:11434/api/generate` by default. These assumptions work only when the app server and local AI services run on the same machine. The endpoints limit audio to 25 MB/five minutes and require transcript review before saving AI-assisted notes.
+Install Ollama and pull the default SOAP model with `ollama pull qwen3:4b-instruct`. SOAP generation calls `http://127.0.0.1:11434/api/generate` by default. These assumptions work only when the app server and local AI services run on the same machine. The endpoints limit audio to 25 MB/five minutes and require transcript review before saving AI-assisted notes. Ollama must be on this computer (`localhost`, `127.0.0.1`, or `::1`) unless `MEDINEX_OLLAMA_ALLOW_REMOTE=1`. Transcription and SOAP drafting use a lock in the temp directory so two app processes on the same machine do not run the local models at once. That lock does not coordinate separate servers.
 
 ## Database and access model
 
-The migration at `supabase/migrations/202612140001_initial_schema.sql` defines `patients`, `appointments`, `clinical_notes`, and `system_health`. User-owned rows use `created_by = auth.uid()` and Row Level Security. Composite foreign keys prevent an appointment or note from referring to another user's patient. RLS is a second layer; the application API also scopes queries to the authenticated user.
+`supabase/migrations/202612140001_initial_schema.sql` defines `patients`, `appointments`, `clinical_notes`, and `system_health`. `202612140002_note_lifecycle.sql` adds update timestamps, keeps finalized notes from being edited or deleted directly, and forces row level security. Apply both with `supabase db push`. User-owned rows use `created_by = auth.uid()`. Composite foreign keys prevent an appointment or note from referring to another user's patient. RLS is a second layer; the application API also checks the session and scopes queries to the authenticated user.
+
+Notes start as drafts. A draft can be edited, finalized, or deleted. A finalized note stays as written. Deleting a patient also deletes that patient's appointments and notes.
 
 This schema is a personal workspace model. It does not implement shared clinics, organization membership, staff roles, invitations, audit events, retention rules, or multi-user patient sharing. Design and review those access rules before adding organization access.
 
@@ -65,7 +67,9 @@ Deploy the Next.js app to Vercel and set the two Supabase variables in the Verce
 ```sh
 npm run dev
 npm run lint
+npm run typecheck
+npm test
 npm run build
 ```
 
-No automated test suite is currently configured. Review the deployment and access model with your organization's security and privacy requirements before using real patient data.
+The app sends a content security policy and frame, content-type, and referrer protections. Review the deployment and access model with your organization's security and privacy requirements before using real patient data.

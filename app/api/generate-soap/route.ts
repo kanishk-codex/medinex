@@ -1,5 +1,9 @@
 
 import { NextResponse } from "next/server";
+import { readJson } from "../../../lib/http";
+import { sameOrigin } from "../../../lib/ids";
+import { acquireFileLock } from "../../../lib/lock";
+import { isAllowedOllamaUrl, ollamaTransportMessage, readSoapPayload } from "../../../lib/ollama";
 import { createServerSupabase } from "../../../lib/server";
 
 import { MAX_TRANSCRIPT_LENGTH, MIN_TRANSCRIPT_LENGTH } from "../../../lib/soap";
@@ -34,6 +38,7 @@ const soapSchema = {
 
 export async function POST(request: Request) {
   let acquired = false;
+  let releaseLock: (() => Promise<void>) | null = null;
 
   try {
     const supabase = await createServerSupabase();
@@ -48,33 +53,23 @@ export async function POST(request: Request) {
       );
     }
 
-    if (
-      request.headers.get("origin") !==
-      new URL(request.url).origin
-    ) {
+    if (!sameOrigin(request)) {
       return NextResponse.json(
         { error: "Invalid request origin" },
         { status: 403, headers }
       );
     }
 
-    const length = Number(
-      request.headers.get("content-length")
-    );
+    const payload = await readJson(request, 65536);
+    if (!payload.ok) return payload.response;
 
-    if (!length || length > 65536) {
-      return NextResponse.json(
-        { error: "Invalid request size" },
-        { status: 413, headers }
-      );
-    }
-
-    const body = await request.json().catch(() => null);
-
-    const transcript =
-      typeof body?.transcript === "string"
-        ? body.transcript.trim()
-        : "";
+    const record = payload.body;
+    const transcript = record
+      && typeof record === "object"
+      && "transcript" in record
+      && typeof record.transcript === "string"
+      ? record.transcript.trim()
+      : "";
 
     if (
       transcript.length < MIN_TRANSCRIPT_LENGTH ||
@@ -89,6 +84,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isAllowedOllamaUrl(OLLAMA_URL, process.env.MEDINEX_OLLAMA_ALLOW_REMOTE === "1")) {
+      return NextResponse.json(
+        { error: "SOAP drafting is only available through Ollama on this computer." },
+        { status: 503, headers }
+      );
+    }
+
     if (busy) {
       return NextResponse.json(
         { error: "Another AI request is processing." },
@@ -98,6 +100,14 @@ export async function POST(request: Request) {
 
     busy = true;
     acquired = true;
+    releaseLock = await acquireFileLock("soap", 4 * 60 * 1000);
+
+    if (!releaseLock) {
+      return NextResponse.json(
+        { error: "Another AI request is processing." },
+        { status: 429, headers }
+      );
+    }
 
     const systemPrompt = `
 You are Medinex, a clinical documentation assistant.
@@ -160,50 +170,26 @@ Plan: Explicitly documented care and follow-up plan.
     });
 
     if (!response.ok) {
-      throw new Error("Ollama request failed");
+      return NextResponse.json(
+        { error: "Ollama rejected the request. Check that the model is installed." },
+        { status: 502, headers }
+      );
     }
 
-    const result = await response.json();
+    const result = await response.json().catch(() => null);
+    const parsed = readSoapPayload(result);
 
-    if (
-      typeof result.response !== "string" ||
-      result.done_reason === "length"
-    ) {
-      throw new Error("Incomplete AI response");
-    }
-
-    const soap = JSON.parse(result.response);
-
-    const keys = [
-      "subjective",
-      "objective",
-      "assessment",
-      "plan",
-    ] as const;
-
-    if (
-      !soap ||
-      keys.some(
-        (key) =>
-          typeof soap[key] !== "string" ||
-          !soap[key].trim() ||
-          soap[key].length > 10000
-      )
-    ) {
-      throw new Error("Invalid SOAP output");
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: parsed.error },
+        { status: 422, headers }
+      );
     }
 
     return NextResponse.json(
       {
         message: "AI SOAP draft generated successfully",
-
-        soap: {
-          subjective: soap.subjective,
-          objective: soap.objective,
-          assessment: soap.assessment,
-          plan: soap.plan,
-        },
-
+        soap: parsed.soap,
         model: MODEL,
         engine: "Ollama",
         processing: "Local",
@@ -213,18 +199,14 @@ Plan: Explicitly documented care and follow-up plan.
       { headers }
     );
 
-  } catch {
+  } catch (error) {
     return NextResponse.json(
-      {
-        error:
-          "AI generation failed. Check that Ollama is running.",
-      },
+      { error: ollamaTransportMessage(error) },
       { status: 500, headers }
     );
 
   } finally {
-    if (acquired) {
-      busy = false;
-    }
+    await releaseLock?.().catch(() => undefined);
+    if (acquired) busy = false;
   }
 }

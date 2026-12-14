@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { isUpcomingSlot } from "../../lib/schedule";
+import { useSearchParams } from "next/navigation";
+import { isUpcomingSlot, isWithinHorizon, toDateTimeLocalValue, MAX_SLOT_HORIZON_MS } from "../../lib/schedule";
 
 type Patient = {
   id: string;
@@ -17,6 +18,7 @@ type Appointment = {
   appointment_at: string;
   reason: string;
   status: string;
+  patient_name?: string;
 };
 
 const statuses = [
@@ -33,7 +35,8 @@ export default function Appointments() {
   const [appointments, setAppointments] =
     useState<Appointment[]>([]);
 
-  const [patientId, setPatientId] = useState("");
+  const [patientChoice, setPatientChoice] = useState<string | null>(null);
+  const [slotWindow, setSlotWindow] = useState({ min: "", max: "" });
   const [dateTime, setDateTime] = useState("");
   const [reason, setReason] = useState("");
 
@@ -44,6 +47,23 @@ export default function Appointments() {
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [filter, setFilter] = useState("All");
+  const [rescheduleId, setRescheduleId] = useState("");
+  const [rescheduleAt, setRescheduleAt] = useState("");
+  const [rescheduleReason, setRescheduleReason] = useState("");
+  const searchParams = useSearchParams();
+  const requestedPatient = searchParams.get("patient") ?? "";
+  const patientId = patientChoice ?? (
+    patients.some((patient) => patient.id === requestedPatient) ? requestedPatient : ""
+  );
+
+  function rememberSlotWindow() {
+    if (slotWindow.min) return;
+    const start = Date.now();
+    setSlotWindow({
+      min: toDateTimeLocalValue(new Date(start)),
+      max: toDateTimeLocalValue(new Date(start + MAX_SLOT_HORIZON_MS)),
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -104,6 +124,10 @@ export default function Appointments() {
       setError("Choose a future date and time.");
       return;
     }
+    if (!isWithinHorizon(selected, Date.now())) {
+      setError("Choose a time within the next two years.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -137,7 +161,7 @@ export default function Appointments() {
       );
 
       setMessage("Appointment scheduled successfully.");
-      setPatientId("");
+      setPatientChoice("");
       setDateTime("");
       setReason("");
       setFilter("All");
@@ -198,6 +222,58 @@ export default function Appointments() {
     } finally {
       setUpdating("");
     }
+  }
+
+  async function rescheduleAppointment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const selected = new Date(rescheduleAt);
+    if (!Number.isFinite(selected.getTime()) || !isUpcomingSlot(selected, Date.now())) {
+      setError("Choose a future date and time.");
+      return;
+    }
+    if (!isWithinHorizon(selected, Date.now())) {
+      setError("Choose a time within the next two years.");
+      return;
+    }
+    if (rescheduleReason.trim().length < 2) {
+      setError("Enter a reason for the consultation.");
+      return;
+    }
+
+    setUpdating(rescheduleId);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`/api/appointments/${rescheduleId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appointment_at: selected.toISOString(),
+          reason: rescheduleReason.trim(),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to reschedule");
+
+      setAppointments((previous) =>
+        previous
+          .map((appointment) => appointment.id === rescheduleId ? data.appointment : appointment)
+          .sort((a, b) => new Date(a.appointment_at).getTime() - new Date(b.appointment_at).getTime())
+      );
+      setRescheduleId("");
+      setMessage("Appointment rescheduled.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reschedule");
+    } finally {
+      setUpdating("");
+    }
+  }
+
+  function appointmentName(appointment: Appointment) {
+    return appointment.patient_name
+      || patients.find((patient) => patient.id === appointment.patient_id)?.full_name
+      || "Registered patient";
   }
 
   const filteredAppointments = appointments.filter(
@@ -272,7 +348,7 @@ export default function Appointments() {
             <select
               id="patient"
               value={patientId}
-              onChange={(e) => setPatientId(e.target.value)}
+              onChange={(e) => setPatientChoice(e.target.value)}
               required
               className="w-full border border-slate-300 rounded-lg p-3"
             >
@@ -300,6 +376,9 @@ export default function Appointments() {
               id="datetime"
               type="datetime-local"
               value={dateTime}
+              min={slotWindow.min}
+              max={slotWindow.max}
+              onFocus={rememberSlotWindow}
               onChange={(e) => setDateTime(e.target.value)}
               required
               className="w-full border border-slate-300 rounded-lg p-3"
@@ -338,6 +417,10 @@ export default function Appointments() {
             <p role="alert" className="bg-red-50 text-red-700 p-3 rounded-lg">
               {error}
             </p>
+          )}
+
+          {!loading && !loadError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
+            <p className="text-sm text-slate-600">That patient is not in this workspace.</p>
           )}
 
           {!loading && !loadError && patients.length === 0 && (
@@ -406,11 +489,11 @@ export default function Appointments() {
 
                 <div className="flex flex-wrap justify-between gap-4">
 
-                  <div>
-                    <h3 className="font-bold text-lg">
-                      {patients.find(
-                        (p) => p.id === appointment.patient_id
-                      )?.full_name || "Registered Patient"}
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold">
+                      <Link href={`/patients/${appointment.patient_id}`} className="text-emerald-800 hover:underline">
+                        {appointmentName(appointment)}
+                      </Link>
                     </h3>
 
                     <p className="text-slate-500 mt-2">
@@ -419,9 +502,23 @@ export default function Appointments() {
                       ).toLocaleString()}
                     </p>
 
-                    <p className="mt-3">
+                    <p className="mt-3 break-words">
                       {appointment.reason}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        rememberSlotWindow();
+                        setRescheduleId(appointment.id);
+                        setRescheduleAt(toDateTimeLocalValue(new Date(appointment.appointment_at)));
+                        setRescheduleReason(appointment.reason);
+                        setError("");
+                        setMessage("");
+                      }}
+                      className="mt-3 text-sm font-semibold text-emerald-800"
+                    >
+                      Reschedule
+                    </button>
                   </div>
 
                   <div>
@@ -450,6 +547,45 @@ export default function Appointments() {
                   </div>
 
                 </div>
+
+                {rescheduleId === appointment.id && (
+                  <form onSubmit={rescheduleAppointment} className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`reschedule-${appointment.id}`} className="mb-2 block text-sm">New date and time</label>
+                      <input
+                        id={`reschedule-${appointment.id}`}
+                        type="datetime-local"
+                        required
+                        min={slotWindow.min}
+                        max={slotWindow.max}
+                        onFocus={rememberSlotWindow}
+                        value={rescheduleAt}
+                        onChange={(event) => setRescheduleAt(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 p-3"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`reason-${appointment.id}`} className="mb-2 block text-sm">Reason</label>
+                      <input
+                        id={`reason-${appointment.id}`}
+                        required
+                        minLength={2}
+                        maxLength={500}
+                        value={rescheduleReason}
+                        onChange={(event) => setRescheduleReason(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 p-3"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-3 sm:col-span-2">
+                      <button type="submit" disabled={updating !== ""} className="rounded-lg bg-emerald-700 px-4 py-3 text-white disabled:opacity-50">
+                        {updating === appointment.id ? "Saving..." : "Save time"}
+                      </button>
+                      <button type="button" onClick={() => setRescheduleId("")} className="rounded-lg bg-slate-100 px-4 py-3">
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             ))}
 

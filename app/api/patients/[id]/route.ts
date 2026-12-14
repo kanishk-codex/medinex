@@ -1,20 +1,14 @@
-
-import { NextResponse } from "next/server";
 import { createServerSupabase } from "../../../../lib/server";
+import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../lib/http";
+import { isUuid, sameOrigin } from "../../../../lib/ids";
+import { parsePatient } from "../../../../lib/patients";
 
 type Context = {
   params: Promise<{ id: string }>;
 };
 
-const headers = {
-  "Cache-Control": "no-store",
-};
-
 const fields = "id, full_name, age, gender, created_at";
-
-function validId(id: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-}
+const JSON_LIMIT = 8_000;
 
 // Retrieve individual patient
 export async function GET(
@@ -29,17 +23,11 @@ export async function GET(
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (!validId(id)) {
-      return NextResponse.json(
-        { error: "Invalid patient ID" },
-        { status: 400, headers }
-      );
+    if (!isUuid(id)) {
+      return jsonError("Invalid patient ID", 400);
     }
 
     const { data, error } = await supabase
@@ -54,22 +42,13 @@ export async function GET(
     }
 
     if (!data) {
-      return NextResponse.json(
-        { error: "Patient not found" },
-        { status: 404, headers }
-      );
+      return jsonError("Patient not found", 404);
     }
 
-    return NextResponse.json(
-      { patient: data },
-      { headers }
-    );
+    return jsonResult({ patient: data });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to retrieve patient" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to retrieve patient");
   }
 }
 
@@ -86,67 +65,29 @@ export async function PATCH(
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (
-      request.headers.get("origin") !==
-      new URL(request.url).origin
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request origin" },
-        { status: 403, headers }
-      );
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
     }
 
-    if (!validId(id)) {
-      return NextResponse.json(
-        { error: "Invalid patient ID" },
-        { status: 400, headers }
-      );
+    if (!isUuid(id)) {
+      return jsonError("Invalid patient ID", 400);
     }
 
-    const body = await request.json().catch(() => null);
+    const payload = await readJson(request, JSON_LIMIT);
+    if (!payload.ok) return payload.response;
 
-    const full_name =
-      typeof body?.full_name === "string"
-        ? body.full_name.trim()
-        : "";
+    const patientInput = parsePatient(payload.body);
 
-    const age = body?.age;
-    const gender = body?.gender;
-
-    const allowedGenders = [
-      "Male",
-      "Female",
-      "Other",
-      "Not specified",
-    ];
-
-    if (
-      full_name.length < 2 ||
-      full_name.length > 100 ||
-      !Number.isInteger(age) ||
-      age < 0 ||
-      age > 130 ||
-      !allowedGenders.includes(gender)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid patient information" },
-        { status: 400, headers }
-      );
+    if (!patientInput) {
+      return jsonError("Invalid patient information", 400);
     }
 
     const { data, error } = await supabase
       .from("patients")
-      .update({
-        full_name,
-        age,
-        gender,
-      })
+      .update(patientInput)
       .eq("id", id)
       .eq("created_by", user.id)
       .select(fields)
@@ -157,24 +98,59 @@ export async function PATCH(
     }
 
     if (!data) {
-      return NextResponse.json(
-        { error: "Patient not found" },
-        { status: 404, headers }
-      );
+      return jsonError("Patient not found", 404);
     }
 
-    return NextResponse.json(
-      {
-        message: "Patient updated successfully",
-        patient: data,
-      },
-      { headers }
-    );
+    return jsonResult({
+      message: "Patient updated successfully",
+      patient: data,
+    });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to update patient" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to update patient");
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: Context
+) {
+  try {
+    const { id } = await params;
+    const supabase = await createServerSupabase();
+
+    const { data: { user }, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return jsonError("Unauthorized", 401);
+    }
+
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
+    }
+
+    if (!isUuid(id)) {
+      return jsonError("Invalid patient ID", 400);
+    }
+
+    const { data, error } = await supabase
+      .from("patients")
+      .delete()
+      .eq("id", id)
+      .eq("created_by", user.id)
+      .select("id")
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      return jsonError("Patient not found", 404);
+    }
+
+    return jsonResult({ message: "Patient deleted." });
+
+  } catch (error) {
+    return databaseFailure(error, "Unable to delete patient");
   }
 }

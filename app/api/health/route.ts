@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { noStore } from "../../../lib/http";
 import { createHealthClient } from "../../../lib/supabase";
 
 export async function GET() {
@@ -12,8 +13,7 @@ export async function GET() {
       .eq("id", 1)
       .single();
 
-    if (error) {
-      console.error("Database error:", error.message);
+    if (error || !data) {
       throw new Error("Database query failed");
     }
 
@@ -24,7 +24,7 @@ export async function GET() {
       database: "connected",
       message: data.message,
       timestamp: new Date().toISOString(),
-    });
+    }, { headers: noStore });
 
   } catch {
     return NextResponse.json(
@@ -33,7 +33,7 @@ export async function GET() {
         backend: "running",
         database: "connection_failed",
       },
-      { status: 503 }
+      { status: 503, headers: noStore }
     );
   }
 }

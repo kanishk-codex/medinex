@@ -21,19 +21,19 @@ export default function RootLayout({
         <a href="#workspace" className="skip-link">
           Skip to content
         </a>
-        <div className="min-h-screen text-slate-900">
+        <div className="flex min-h-screen flex-col text-slate-900">
 
           <Suspense fallback={null}>
             <Header />
           </Suspense>
 
-          <div className="flex flex-col md:flex-row min-h-screen">
+          <div className="flex min-h-0 w-full flex-1 flex-col md:flex-row">
 
             <Suspense fallback={null}>
               <Sidebar />
             </Suspense>
 
-            <main id="workspace" className="flex-1 min-w-0">
+            <main id="workspace" className="flex min-w-0 flex-1 flex-col">
               <Suspense
                 fallback={
                   <div className="p-6 text-slate-500">

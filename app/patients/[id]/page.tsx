@@ -1,9 +1,8 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 
 type Patient = {
@@ -14,12 +13,31 @@ type Patient = {
   created_at: string;
 };
 
+type Appointment = {
+  id: string;
+  appointment_at: string;
+  reason: string;
+  status: string;
+  patient_name?: string;
+};
+
+type ClinicalRecord = {
+  id: string;
+  title: string;
+  status: string;
+  source: string;
+  created_at: string;
+};
+
 export default function PatientProfile() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params.id;
 
   const [patient, setPatient] =
     useState<Patient | null>(null);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [records, setRecords] = useState<ClinicalRecord[]>([]);
 
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
@@ -30,6 +48,9 @@ export default function PatientProfile() {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [relatedError, setRelatedError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,17 +58,23 @@ export default function PatientProfile() {
     async function loadPatient() {
       setLoading(true);
       setError("");
+      setRelatedError("");
+      setAppointments([]);
+      setRecords([]);
+      setEditing(false);
+      setConfirmDelete(false);
 
       try {
-        const response = await fetch(
-          `/api/patients/${id}`,
-          { cache: "no-store" }
-        );
+        const [patientResponse, appointmentResponse, recordResponse] = await Promise.all([
+          fetch(`/api/patients/${id}`, { cache: "no-store" }),
+          fetch(`/api/appointments?patient_id=${id}`, { cache: "no-store" }),
+          fetch(`/api/records?patient_id=${id}`, { cache: "no-store" }),
+        ]);
 
-        const data = await response.json();
+        const data = await patientResponse.json();
 
-        if (!response.ok) {
-          throw new Error(data.error);
+        if (!patientResponse.ok) {
+          throw new Error(data.error || "Unable to load patient");
         }
 
         if (!cancelled) {
@@ -55,6 +82,23 @@ export default function PatientProfile() {
           setName(data.patient.full_name);
           setAge(String(data.patient.age));
           setGender(data.patient.gender);
+        }
+
+        if (!appointmentResponse.ok || !recordResponse.ok) {
+          if (!cancelled) setRelatedError("Appointments or notes could not be loaded.");
+          return;
+        }
+
+        try {
+          const appointmentData = await appointmentResponse.json();
+          const recordData = await recordResponse.json();
+
+          if (!cancelled) {
+            setAppointments(appointmentData.appointments ?? []);
+            setRecords(recordData.records ?? []);
+          }
+        } catch {
+          if (!cancelled) setRelatedError("Appointments or notes could not be loaded.");
         }
 
       } catch (err) {
@@ -107,7 +151,7 @@ export default function PatientProfile() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error);
+        throw new Error(data.error || "Update failed");
       }
 
       setPatient(data.patient);
@@ -125,6 +169,25 @@ export default function PatientProfile() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function deletePatient() {
+    setDeleting(true);
+    setError("");
+
+    try {
+      const response = await fetch(`/api/patients/${id}`, { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to delete patient");
+      }
+
+      router.replace("/patients");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete patient");
+      setDeleting(false);
     }
   }
 
@@ -160,6 +223,12 @@ export default function PatientProfile() {
     );
   }
 
+  const workspaceLinks = [
+    { href: `/appointments?patient=${patient.id}`, label: "Schedule appointment" },
+    { href: `/records?patient=${patient.id}`, label: "New clinical note" },
+    { href: `/scribe?patient=${patient.id}`, label: "Open AI scribe" },
+  ];
+
   return (
     <section className="p-6">
 
@@ -193,6 +262,7 @@ export default function PatientProfile() {
 
           {!editing && (
             <button
+              type="button"
               onClick={() => {
                 setEditing(true);
                 setMessage("");
@@ -325,28 +395,103 @@ export default function PatientProfile() {
 
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
-
-        {[
-          "Medical History",
-          "Appointments",
-          "Clinical Notes",
-          "Prescriptions",
-        ].map((module) => (
-          <div
-            key={module}
-            className="bg-white rounded-xl p-6 shadow-sm"
+      <div className="mt-6 flex flex-wrap gap-3">
+        {workspaceLinks.map((link) => (
+          <Link
+            key={link.href}
+            href={link.href}
+            className="rounded-lg bg-white px-4 py-3 text-sm font-semibold text-emerald-800 shadow-sm"
           >
-            <h3 className="font-semibold text-lg">
-              {module}
-            </h3>
-
-            <p className="text-slate-500 mt-3">
-              Integration pending
-            </p>
-          </div>
+            {link.label}
+          </Link>
         ))}
+      </div>
 
+      {relatedError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {relatedError}
+        </p>
+      )}
+
+      <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="rounded-xl bg-white p-6 shadow-sm">
+          <h3 className="text-lg font-semibold">Appointments</h3>
+          {appointments.length === 0 ? (
+            <p className="mt-3 text-slate-600">No appointments yet.</p>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {appointments.map((appointment) => (
+                <li key={appointment.id} className="rounded-lg border border-slate-200 p-3">
+                  <p className="font-medium">{new Date(appointment.appointment_at).toLocaleString()}</p>
+                  <p className="mt-1 text-sm text-slate-600">{appointment.reason}</p>
+                  <p className="mt-2 text-sm text-slate-500">{appointment.status}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-xl bg-white p-6 shadow-sm">
+          <h3 className="text-lg font-semibold">Clinical notes</h3>
+          {records.length === 0 ? (
+            <p className="mt-3 text-slate-600">No clinical notes yet.</p>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {records.map((record) => (
+                <li key={record.id} className="rounded-lg border border-slate-200 p-3">
+                  <Link
+                    href={`/records?record=${record.id}#record-${record.id}`}
+                    className="font-medium text-emerald-800 hover:underline"
+                  >
+                    {record.title}
+                  </Link>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {record.status} · {record.source} · {new Date(record.created_at).toLocaleDateString()}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <p className="mt-4 text-sm text-slate-600">
+        Prescriptions and a separate medical history are not part of this workspace.
+      </p>
+
+      <div className="mt-8 rounded-xl border border-red-100 bg-white p-6">
+        <h3 className="font-semibold">Delete patient</h3>
+        <p className="mt-2 text-sm text-slate-600">
+          This deletes the patient, their appointments, and their notes. It cannot be undone.
+        </p>
+        {confirmDelete ? (
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={deletePatient}
+              disabled={deleting}
+              className="rounded-lg bg-red-700 px-4 py-3 text-white disabled:opacity-50"
+            >
+              {deleting ? "Deleting..." : "Delete patient and related records"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(false)}
+              disabled={deleting}
+              className="rounded-lg bg-slate-100 px-4 py-3"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="mt-4 rounded-lg border border-red-200 px-4 py-3 text-red-800"
+          >
+            Delete patient
+          </button>
+        )}
       </div>
 
     </section>
