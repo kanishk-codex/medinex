@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
+import { isUpcomingSlot } from "../../lib/schedule";
 
 type Patient = {
   id: string;
@@ -40,9 +42,12 @@ export default function Appointments() {
   const [updating, setUpdating] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [filter, setFilter] = useState("All");
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadData() {
       try {
         const [patientResponse, appointmentResponse] =
@@ -66,23 +71,39 @@ export default function Appointments() {
           throw new Error("Unable to load information");
         }
 
-        setPatients(patientData.patients);
-        setAppointments(appointmentData.appointments);
+        if (!cancelled) {
+          setPatients(patientData.patients);
+          setAppointments(appointmentData.appointments);
+          setLoadError("");
+        }
 
       } catch {
-        setError("Unable to load appointment information.");
+        if (!cancelled) setLoadError("Unable to load appointment information.");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function scheduleAppointment(
     e: FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+
+    const selected = new Date(dateTime);
+    if (!Number.isFinite(selected.getTime())) {
+      setError("Choose a valid date and time.");
+      return;
+    }
+    if (!isUpcomingSlot(selected, Date.now())) {
+      setError("Choose a future date and time.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -96,7 +117,7 @@ export default function Appointments() {
         },
         body: JSON.stringify({
           patient_id: patientId,
-          appointment_at: new Date(dateTime).toISOString(),
+          appointment_at: selected.toISOString(),
           reason: reason.trim(),
         }),
       });
@@ -199,6 +220,12 @@ export default function Appointments() {
         Development environment — fictional data only.
       </p>
 
+      {loadError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {loadError}
+        </p>
+      )}
+
       {/* Statistics */}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
@@ -214,7 +241,7 @@ export default function Appointments() {
               </p>
 
               <h2 className="text-3xl text-emerald-700 font-bold mt-3">
-                {loading ? "..." : appointments.filter(
+                {loading ? "..." : loadError ? "—" : appointments.filter(
                   (a) => a.status === status
                 ).length}
               </h2>
@@ -313,6 +340,15 @@ export default function Appointments() {
             </p>
           )}
 
+          {!loading && !loadError && patients.length === 0 && (
+            <p className="text-sm text-slate-600">
+              <Link href="/patients" className="text-emerald-800 underline">
+                Register a patient
+              </Link>{" "}
+              before scheduling.
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={saving || loading || patients.length === 0}
@@ -352,7 +388,9 @@ export default function Appointments() {
         </div>
 
         {loading ? (
-          <p className="mt-6">Loading appointments...</p>
+          <p role="status" className="mt-6">Loading appointments...</p>
+        ) : loadError ? (
+          <p className="mt-6 text-slate-500">Appointment list unavailable.</p>
         ) : filteredAppointments.length === 0 ? (
           <p className="mt-6 text-slate-500">
             No appointments found.
@@ -387,12 +425,12 @@ export default function Appointments() {
                   </div>
 
                   <div>
-                    <label className="block text-sm text-slate-500 mb-2">
+                    <label htmlFor={`status-${appointment.id}`} className="block text-sm text-slate-500 mb-2">
                       Appointment Status
                     </label>
 
                     <select
-                      aria-label="Appointment status"
+                      id={`status-${appointment.id}`}
                       value={appointment.status}
                       disabled={updating !== ""}
                       onChange={(e) =>

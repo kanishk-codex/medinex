@@ -7,6 +7,8 @@ import { createAuthClient } from "../../lib/auth";
 
 export default function Settings() {
   const [email, setEmail] = useState("");
+  const [accountError, setAccountError] = useState("");
+  const [accountLoading, setAccountLoading] = useState(true);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -15,8 +17,17 @@ export default function Settings() {
 
   useEffect(() => {
     let active = true;
-    createAuthClient().auth.getUser().then(({ data }) => {
-      if (active) setEmail(data.user?.email ?? "");
+    createAuthClient().auth.getUser().then(({ data, error: authError }) => {
+      if (!active) return;
+      if (authError) {
+        setAccountError("Unable to load the signed-in account.");
+        return;
+      }
+      setEmail(data.user?.email ?? "");
+    }).catch(() => {
+      if (active) setAccountError("Unable to load the signed-in account.");
+    }).finally(() => {
+      if (active) setAccountLoading(false);
     });
     return () => { active = false; };
   }, []);
@@ -48,7 +59,7 @@ export default function Settings() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 p-6 text-slate-900 sm:p-8">
+    <section className="p-4 text-slate-900 sm:p-6">
       <div className="mx-auto max-w-3xl">
         <Link href="/" className="text-emerald-700">← Back to Dashboard</Link>
         <h1 className="mt-6 text-3xl font-bold">Settings</h1>
@@ -57,7 +68,8 @@ export default function Settings() {
         <section className="mt-8 rounded-xl bg-white p-6 shadow-sm">
           <h2 className="text-xl font-semibold">Account</h2>
           <label className="mt-5 block text-sm font-medium" htmlFor="account-email">Signed-in email</label>
-          <input id="account-email" value={email} readOnly className="mt-2 w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-slate-700" />
+          <input id="account-email" value={accountLoading ? "" : email} readOnly placeholder={accountLoading ? "Loading account…" : ""} className="mt-2 w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-slate-700" />
+          {accountError && <p role="alert" className="mt-2 text-sm text-red-700">{accountError}</p>}
           <p className="mt-2 text-sm text-slate-500">Email changes are managed through Supabase Auth and require email confirmation.</p>
         </section>
 
@@ -85,6 +97,6 @@ export default function Settings() {
           <p className="mt-3 text-slate-600">This version has a personal workspace: patients, appointments, and notes are isolated to the account that created them. Organization and staff management need an organization membership model before they can be configured here.</p>
         </section>
       </div>
-    </main>
+    </section>
   );
 }

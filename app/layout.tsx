@@ -6,8 +6,8 @@ import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 
 export const metadata: Metadata = {
-  title: "Medinex | Intelligent Healthcare",
-  description: "Intelligent healthcare management platform",
+  title: "Medinex",
+  description: "Clinical workspace for patients, appointments, and notes.",
 };
 
 export default function RootLayout({
@@ -18,7 +18,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased">
-        <div className="min-h-screen bg-slate-100 text-slate-900">
+        <a href="#workspace" className="skip-link">
+          Skip to content
+        </a>
+        <div className="min-h-screen text-slate-900">
 
           <Suspense fallback={null}>
             <Header />
@@ -30,7 +33,7 @@ export default function RootLayout({
               <Sidebar />
             </Suspense>
 
-            <main className="flex-1 min-w-0">
+            <main id="workspace" className="flex-1 min-w-0">
               <Suspense
                 fallback={
                   <div className="p-6 text-slate-500">

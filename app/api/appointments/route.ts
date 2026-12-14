@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { isUpcomingSlot } from "../../../lib/schedule";
 import { createServerSupabase } from "../../../lib/server";
 
 const headers = {
@@ -99,11 +100,17 @@ export async function POST(request: Request) {
       !validId ||
       reason.length < 2 ||
       reason.length > 500 ||
-      !Number.isFinite(date.getTime()) ||
-      date.getTime() <= Date.now()
+      !Number.isFinite(date.getTime())
     ) {
       return NextResponse.json(
         { error: "Invalid appointment information" },
+        { status: 400, headers }
+      );
+    }
+
+    if (!isUpcomingSlot(date, Date.now())) {
+      return NextResponse.json(
+        { error: "Choose a future date and time." },
         { status: 400, headers }
       );
     }

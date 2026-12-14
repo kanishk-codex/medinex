@@ -180,9 +180,9 @@ export default function PatientProfile() {
 
       <div className="bg-white rounded-xl p-6 mt-6 shadow-sm">
 
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="break-words text-2xl font-bold">
               {patient.full_name}
             </h2>
 

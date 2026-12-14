@@ -134,17 +134,23 @@ if (aiDraft) {
 }
 
 
+    const sections = [subjective, objective, assessment, plan];
+
     if (
       typeof patient_id !== "string" || !uuid.test(patient_id) ||
       title.length < 2 ||
       title.length > 150 ||
-      [subjective, objective, assessment, plan]
-        .some((value) => value.length > 10000) ||
-      ![subjective, objective, assessment, plan]
-        .some((value) => value.length > 0)
+      sections.some((value) => value.length > 10000)
     ) {
       return NextResponse.json(
         { error: "Invalid clinical note information" },
+        { status: 400, headers }
+      );
+    }
+
+    if (!sections.some((value) => value.length > 0)) {
+      return NextResponse.json(
+        { error: "Enter at least one SOAP section." },
         { status: 400, headers }
       );
     }
@@ -190,7 +196,13 @@ if (aiDraft) {
         .eq("source", AI_NOTE_SOURCE)
         .maybeSingle();
       if (readError) throw readError;
-      if (existing && existing.title === title && soapFields.every(field => existing[field.key] === note[field.key])) {
+      if (!existing) {
+        return NextResponse.json(
+          { error: "Unable to save clinical note" },
+          { status: 409, headers }
+        );
+      }
+      if (existing.title === title && soapFields.every(field => existing[field.key] === note[field.key])) {
         return NextResponse.json({ record: existing }, { headers });
       }
       return NextResponse.json({ error: "A different version was already saved. Check Medical Records." }, { status: 409, headers });

@@ -23,9 +23,12 @@ export default function Patients() {
   const [fetching, setFetching] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadPatients() {
       try {
         const response = await fetch("/api/patients", {
@@ -38,16 +41,22 @@ export default function Patients() {
           throw new Error(data.error);
         }
 
-        setPatients(data.patients);
+        if (!cancelled) {
+          setPatients(data.patients);
+          setLoadError("");
+        }
 
       } catch {
-        setError("Unable to load patients.");
+        if (!cancelled) setLoadError("Unable to load patients.");
       } finally {
-        setFetching(false);
+        if (!cancelled) setFetching(false);
       }
     }
 
     loadPatients();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function registerPatient(
@@ -225,7 +234,7 @@ export default function Patients() {
         </h2>
 
         <p className="text-slate-500 mt-2">
-          Loaded patients: {patients.length}
+          {loadError ? "Patient list unavailable." : `Loaded patients: ${patients.length}`}
         </p>
 
         <input
@@ -238,7 +247,11 @@ export default function Patients() {
         />
 
         {fetching ? (
-          <p className="mt-5">Loading patients...</p>
+          <p role="status" className="mt-5">Loading patients...</p>
+        ) : loadError ? (
+          <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-red-700">
+            {loadError}
+          </p>
         ) : filteredPatients.length === 0 ? (
           <p className="mt-5 text-slate-500">
             No patients found.

@@ -49,27 +49,27 @@ export default function Home() {
       status: loading
         ? "Loading..."
         : stats
-          ? "Database connected"
+          ? "Registered here"
           : "Unable to retrieve count",
       path: "/patients",
     },
-  {
-    name: "Appointments",
-    value: loading ? "..." : stats?.appointments ?? "—",
-    status: loading
-      ? "Loading..."
-      : stats
-        ? "Database connected"
-        : "Unable to retrieve count",
-    path: "/appointments",
-},
+    {
+      name: "Appointments",
+      value: loading ? "..." : stats?.appointments ?? "—",
+      status: loading
+        ? "Loading..."
+        : stats
+          ? "On the schedule"
+          : "Unable to retrieve count",
+      path: "/appointments",
+    },
     {
       name: "Clinical Notes",
       value: loading ? "..." : stats?.clinicalNotes ?? "—",
       status: loading
         ? "Loading..."
         : stats
-          ? "Database connected"
+          ? "Saved notes"
           : "Unable to retrieve count",
       path: "/records",
     },
@@ -152,24 +152,21 @@ export default function Home() {
         ))}
       </div>
 
-      <div className="bg-emerald-800 text-white p-8 rounded-xl mt-8">
-
-        <h2 className="text-2xl font-bold">
-          Medinex AI Scribe
+      <div className="mt-8 rounded-xl border-l-4 border-l-emerald-700 bg-white p-6">
+        <h2 className="text-xl font-semibold">
+          AI scribe
         </h2>
 
-        <p className="mt-3 text-emerald-100">
-          AI-powered clinical documentation
-          and consultation assistance.
+        <p className="mt-2 max-w-xl text-slate-600">
+          Transcribe a visit, check the wording, and save a SOAP draft.
         </p>
 
         <Link
           href="/scribe"
-          className="inline-block bg-white/20 hover:bg-white/30 px-6 py-3 rounded-lg mt-5"
+          className="mt-4 inline-block rounded-lg bg-emerald-700 px-5 py-3 text-white"
         >
-          Open AI Scribe
+          Open AI scribe
         </Link>
-
       </div>
 
       <div className="bg-white p-6 rounded-xl mt-8 shadow-sm">

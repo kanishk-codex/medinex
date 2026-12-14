@@ -40,6 +40,7 @@ export default function AIScribe() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [saved, setSaved] = useState(false);
   const [importedAudio, setImportedAudio] = useState(false);
+  const [audioNote, setAudioNote] = useState("");
   const busy = transcribing || generatingSoap || savingDraft;
   const transcriptLength = transcript.trim().length;
   const validTranscript = transcriptLength >= MIN_TRANSCRIPT_LENGTH && transcriptLength <= MAX_TRANSCRIPT_LENGTH;
@@ -51,9 +52,34 @@ export default function AIScribe() {
   const urlRef = useRef("");
   const mountedRef = useRef(false);
   const failedRef = useRef(false);
+  const statusRef = useRef(status);
+  const transcriptRef = useRef(transcript);
+
+  useEffect(() => {
+    statusRef.current = status;
+    transcriptRef.current = transcript;
+  }, [status, transcript]);
 
   useEffect(() => {
     mountedRef.current = true;
+
+    const phase = statusRef.current;
+    if (phase === "starting" || phase === "recording" || phase === "paused" || phase === "stopping") {
+      setStatus("idle");
+      setSeconds(0);
+      setError("Recording stopped because you left this page.");
+    } else if (phase === "completed" && !urlRef.current) {
+      setAudioUrl("");
+      setImportedAudio(false);
+      if (!transcriptRef.current.trim()) {
+        setStatus("idle");
+        setError("The consultation audio was cleared when you left this page.");
+      } else {
+        setAudioNote("Playback was cleared when you left this page. The transcript is still here.");
+      }
+    }
+
+    let cancelled = false;
 
     async function loadPatients() {
       try {
@@ -67,15 +93,15 @@ export default function AIScribe() {
           throw new Error("Unable to load patients");
         }
 
-        if (mountedRef.current) {
+        if (!cancelled && mountedRef.current) {
           setPatients(data.patients);
         }
       } catch {
-        if (mountedRef.current) {
+        if (!cancelled && mountedRef.current) {
           setError("Unable to load patient information.");
         }
       } finally {
-        if (mountedRef.current) {
+        if (!cancelled && mountedRef.current) {
           setLoading(false);
         }
       }
@@ -84,6 +110,7 @@ export default function AIScribe() {
     loadPatients();
 
     return () => {
+      cancelled = true;
       mountedRef.current = false;
 
       const recorder = recorderRef.current;
@@ -98,12 +125,16 @@ export default function AIScribe() {
         }
       }
 
+      recorderRef.current = null;
+
       streamRef.current?.getTracks().forEach(
         (track) => track.stop()
       );
+      streamRef.current = null;
 
       if (urlRef.current) {
         URL.revokeObjectURL(urlRef.current);
+        urlRef.current = "";
       }
     };
   }, []);
@@ -112,7 +143,7 @@ export default function AIScribe() {
     if (status !== "recording") return;
 
     const timer = window.setInterval(() => {
-      setSeconds((previous) => previous + 1);
+      setSeconds((previous) => Math.min(previous + 1, 300));
     }, 1000);
 
     return () => window.clearInterval(timer);
@@ -121,6 +152,7 @@ export default function AIScribe() {
   useEffect(() => {
     const recorder = recorderRef.current;
     if (seconds >= 300 && status === "recording" && recorder?.state === "recording") {
+      setStatus("stopping");
       recorder.stop();
     }
   }, [seconds, status]);
@@ -140,6 +172,7 @@ export default function AIScribe() {
     setImportedAudio(true);
     setSeconds(0);
     setError("");
+    setAudioNote("");
     setStatus("completed");
   }
 
@@ -424,6 +457,7 @@ export default function AIScribe() {
 
     setSaved(false);
     setImportedAudio(false);
+    setAudioNote("");
 
     setSoap(null);
     setSoapError("");
@@ -540,8 +574,9 @@ export default function AIScribe() {
           Consultation Recorder
         </p>
 
-        <div className="text-6xl font-bold mt-6
-          font-mono">
+        <div className={`mt-6 font-mono font-semibold tracking-tight ${
+          importedAudio ? "text-4xl sm:text-5xl" : "text-5xl sm:text-6xl"
+        }`}>
           {importedAudio ? "Audio ready" : duration}
         </div>
 
@@ -549,7 +584,7 @@ export default function AIScribe() {
           role="status"
           className={`mt-5 capitalize ${
             status === "recording"
-              ? "text-red-400 animate-pulse"
+              ? "recording-live text-red-400"
               : "text-slate-300"
           }`}
         >
@@ -638,7 +673,8 @@ export default function AIScribe() {
           mt-6 shadow-sm">
 
           <h2 className="text-xl font-semibold">Consultation audio</h2>
-          <p className="mt-2 text-sm text-slate-600">Audio is processed on this Mac. The recording is discarded when you leave this page.</p>
+          <p className="mt-2 text-sm text-slate-600">Audio is processed on this computer and cleared when you leave this page.</p>
+          {audioNote && <p role="status" className="mt-2 text-sm text-slate-600">{audioNote}</p>}
           <audio controls src={audioUrl} className="mt-4 w-full" />
           <label htmlFor="language" className="mb-2 mt-5 block font-medium">Transcription language</label>
           <select id="language" value={language} disabled={busy || saved}
@@ -658,7 +694,7 @@ export default function AIScribe() {
               {saved ? "Start another consultation" : "Discard consultation"}
             </button>
           </div>
-          {transcribing && <p role="status" className="mt-3 text-sm text-slate-600">Whisper is transcribing the audio on this Mac.</p>}
+          {transcribing && <p role="status" className="mt-3 text-sm text-slate-600">Whisper is transcribing the audio on this computer.</p>}
         </div>
       )}
 
@@ -695,7 +731,7 @@ export default function AIScribe() {
               </button>
             </>
           )}
-          {generatingSoap && <p role="status" className="mt-3 text-sm text-slate-600">Qwen is preparing the draft on this Mac.</p>}
+          {generatingSoap && <p role="status" className="mt-3 text-sm text-slate-600">Qwen is preparing the draft on this computer.</p>}
           {soapError && <p role="alert" className="mt-3 text-sm text-red-700">{soapError}</p>}
           {soap && selectedPatient && <ScribeDraft patientId={patientId} patientName={selectedPatient.full_name}
             initialNote={soap} onSavingChange={setSavingDraft} onSaved={() => setSaved(true)} />}

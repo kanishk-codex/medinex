@@ -1,26 +1,175 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --paper: #f3f5f4;
+  --ink: #1d2430;
+  --line: #e3e6e1;
+  --accent: #0f6e56;
+  /* smoothstep: u*u*(3-2*u) */
+  --ease-travel: cubic-bezier(0.45, 0, 0.55, 1);
+  /* fast entrance: 1-(1-u)^4 */
+  --ease-enter: cubic-bezier(0.165, 0.84, 0.44, 1);
+  /* light overshoot: 1 + 2.32*(u-1)^3 + 1.32*(u-1)^2 */
+  --ease-settle: cubic-bezier(0.2, 1.28, 0.36, 1);
+  /* 13 frames at 60fps: 4 compress, 3 rebound, 6 settle */
+  --dur-press: 217ms;
+  --dur-enter: 280ms;
+  --font-sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+main h1 {
+  font-size: clamp(1.6rem, 1.15rem + 1vw, 1.875rem);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  z-index: 40;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+}
+
+.skip-link:focus {
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: white;
+  padding: 0.5rem 0.75rem;
+  color: var(--ink);
+}
+
+input,
+select,
+textarea {
+  font-size: 1rem;
+  background-color: #fff;
+  color: inherit;
+}
+
+button:not(:disabled) {
+  transition:
+    transform var(--dur-press) var(--ease-settle),
+    background-color 160ms var(--ease-travel),
+    border-color 160ms var(--ease-travel),
+    color 160ms var(--ease-travel);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.98);
+  transition-duration: 67ms;
+}
+
+main :is(.rounded-xl, .rounded-2xl).bg-white {
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(29, 36, 48, 0.04);
+}
+
+[id^="record-"] {
+  scroll-margin-top: 1rem;
+}
+
+.recording-live {
+  animation: medinex-blink 1.4s var(--ease-travel) infinite;
+}
+
+@keyframes medinex-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes medinex-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  main > section > * {
+    animation: medinex-enter var(--dur-enter) var(--ease-enter) both;
+  }
+
+  main > section > *:nth-child(2) {
+    animation-delay: 50ms;
+  }
+
+  main > section > *:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+  main > section > *:nth-child(4) {
+    animation-delay: 150ms;
+  }
+
+  main > section > *:nth-child(n + 5) {
+    animation-delay: 200ms;
+  }
+
+  a.rounded-xl.bg-white {
+    transition: transform 180ms var(--ease-enter), box-shadow 180ms var(--ease-travel);
+  }
+
+  a.rounded-xl.bg-white:hover {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

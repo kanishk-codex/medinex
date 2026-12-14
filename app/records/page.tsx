@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { soapFields } from "../../lib/soap";
 
@@ -45,12 +46,28 @@ export default function MedicalRecords() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
   const searchParams = useSearchParams();
-  const [expanded, setExpanded] = useState(searchParams.get("record") ?? "");
+  const recordQuery = searchParams.get("record") ?? "";
+  const [override, setOverride] = useState<{ query: string; value: string } | null>(null);
+  const expanded = override?.query === recordQuery ? override.value : recordQuery;
 
   useEffect(() => {
+    if (loading || !recordQuery) return;
+    const node = document.getElementById(`record-${recordQuery}`);
+    if (!node) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({
+      block: "start",
+      behavior: reduce ? "auto" : "smooth",
+    });
+  }, [loading, recordQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+
     async function loadData() {
       try {
         const [patientResponse, recordResponse] =
@@ -76,23 +93,34 @@ export default function MedicalRecords() {
           throw new Error("Unable to load records");
         }
 
-        setPatients(patientData.patients);
-        setRecords(recordData.records);
+        if (!cancelled) {
+          setPatients(patientData.patients);
+          setRecords(recordData.records);
+          setLoadError("");
+        }
 
       } catch {
-        setError("Unable to load clinical information.");
+        if (!cancelled) setLoadError("Unable to load clinical information.");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function saveRecord(
     e: FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+
+    if (!Object.values(note).some((value) => value.trim())) {
+      setError("Enter at least one SOAP section.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -166,6 +194,12 @@ export default function MedicalRecords() {
         Development environment — fictional clinical data only.
       </p>
 
+      {loadError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {loadError}
+        </p>
+      )}
+
       {/* Record Statistics */}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
@@ -197,7 +231,7 @@ export default function MedicalRecords() {
             </p>
 
             <h2 className="text-3xl font-bold text-emerald-700 mt-3">
-              {loading ? "..." : stat.value}
+              {loading ? "..." : loadError ? "—" : stat.value}
             </h2>
           </div>
         ))}
@@ -327,6 +361,15 @@ export default function MedicalRecords() {
             </p>
           )}
 
+          {!loading && !loadError && patients.length === 0 && (
+            <p className="text-sm text-slate-600">
+              <Link href="/patients" className="text-emerald-800 underline">
+                Register a patient
+              </Link>{" "}
+              before writing a note.
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={
@@ -362,7 +405,9 @@ export default function MedicalRecords() {
         />
 
         {loading ? (
-          <p className="mt-6">Loading records...</p>
+          <p role="status" className="mt-6">Loading records...</p>
+        ) : loadError ? (
+          <p className="mt-6 text-slate-500">Clinical records unavailable.</p>
         ) : filteredRecords.length === 0 ? (
           <p className="mt-6 text-slate-500">
             No clinical records found.
@@ -413,11 +458,10 @@ export default function MedicalRecords() {
 
                 <button
                   onClick={() =>
-                    setExpanded(
-                      expanded === record.id
-                        ? ""
-                        : record.id
-                    )
+                    setOverride({
+                      query: recordQuery,
+                      value: expanded === record.id ? "" : record.id,
+                    })
                   }
                   aria-expanded={expanded === record.id}
                   className="text-emerald-700 font-semibold mt-5"
