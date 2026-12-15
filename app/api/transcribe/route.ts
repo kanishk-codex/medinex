@@ -11,6 +11,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
 import path from "node:path";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { acquireFileLock } from "../../../lib/lock";
 import { isMissingBinary, resolveTool } from "../../../lib/tools";
 
 
@@ -33,6 +36,7 @@ let busy = false;
 export async function POST(request: Request) {
   let folder = "";
   let acquired = false;
+  let releaseLock: (() => Promise<void>) | null = null;
 
   try {
     const supabase = await createServerSupabase();
@@ -68,16 +72,6 @@ export async function POST(request: Request) {
       );
     }
 
-    if (busy) {
-      return NextResponse.json(
-        { error: "Another transcription is running" },
-        { status: 429, headers }
-      );
-    }
-
-    busy = true;
-    acquired = true;
-
     const formData = await request.formData();
 
     const audio = formData.get("audio");
@@ -102,6 +96,33 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unsupported language" },
         { status: 400, headers }
+      );
+    }
+
+    if (busy) {
+      return NextResponse.json(
+        { error: "Another transcription is running" },
+        { status: 429, headers }
+      );
+    }
+
+    busy = true;
+    acquired = true;
+    releaseLock = await acquireFileLock("transcribe", 8 * 60 * 1000);
+
+    if (!releaseLock) {
+      return NextResponse.json(
+        { error: "Another transcription is running" },
+        { status: 429, headers }
+      );
+    }
+
+    try {
+      await access(MODEL_PATH, constants.R_OK);
+    } catch {
+      return NextResponse.json(
+        { error: "Local transcription is not available on this server." },
+        { status: 503, headers }
       );
     }
 
@@ -222,15 +243,15 @@ export async function POST(request: Request) {
     );
 
   } finally {
-    try {
-      if (folder) {
-        await rm(folder, {
-          recursive: true,
-          force: true,
-        });
-      }
-    } finally {
-      if (acquired) busy = false;
+    await releaseLock?.().catch(() => undefined);
+
+    if (folder) {
+      await rm(folder, {
+        recursive: true,
+        force: true,
+      }).catch(() => undefined);
     }
+
+    if (acquired) busy = false;
   }
 }

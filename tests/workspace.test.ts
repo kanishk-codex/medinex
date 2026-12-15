@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isCurrentSection } from "../lib/nav.ts";
-import { isUpcomingSlot } from "../lib/schedule.ts";
+import { isUpcomingSlot, isWithinHorizon, MAX_SLOT_HORIZON_MS, toDateTimeLocalValue } from "../lib/schedule.ts";
 import { isMissingBinary, resolveTool } from "../lib/tools.ts";
 
 test("sidebar stays on the section for nested patient routes", () => {
@@ -19,6 +19,18 @@ test("minute-precision appointments accept the current minute and reject the pre
   assert.equal(isUpcomingSlot(new Date("2026-12-14T19:01:00.000Z"), now), true);
   assert.equal(isUpcomingSlot(new Date("2026-12-14T18:59:00.000Z"), now), false);
   assert.equal(isUpcomingSlot(new Date("not-a-date"), now), false);
+});
+
+test("appointments stay inside a two-year window", () => {
+  const now = Date.parse("2026-12-14T19:00:30.000Z");
+  assert.equal(isWithinHorizon(new Date(now + MAX_SLOT_HORIZON_MS), now), true);
+  assert.equal(isWithinHorizon(new Date(now + MAX_SLOT_HORIZON_MS + 60_000), now), false);
+  assert.equal(isWithinHorizon(new Date("not-a-date"), now), false);
+});
+
+test("datetime-local values keep the local minute", () => {
+  const value = new Date(2026, 11, 14, 9, 5);
+  assert.equal(toDateTimeLocalValue(value), "2026-12-14T09:05");
 });
 
 test("local tools prefer an override, then a present binary, then PATH", () => {

@@ -1,14 +1,18 @@
-
-import { NextResponse } from "next/server";
+import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../lib/http";
+import { isUuid, sameOrigin } from "../../../../lib/ids";
+import { DRAFT_STATUS, FINAL_STATUS, parseNotePatch, RECORD_FIELDS, RECORD_JSON_LIMIT } from "../../../../lib/notes";
+import { withPatientName } from "../../../../lib/rows";
 import { createServerSupabase } from "../../../../lib/server";
 
 type Context = {
   params: Promise<{ id: string }>;
 };
 
-const headers = {
-  "Cache-Control": "no-store",
-};
+async function requireUser() {
+  const supabase = await createServerSupabase();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  return { supabase, user, error };
+}
 
 export async function GET(
   request: Request,
@@ -16,43 +20,19 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-
-    const supabase = await createServerSupabase();
-
-    const { data: { user }, error: authError } =
-      await supabase.auth.getUser();
+    const { supabase, user, error: authError } = await requireUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid record ID" },
-        { status: 400, headers }
-      );
+    if (!isUuid(id)) {
+      return jsonError("Invalid record ID", 400);
     }
 
     const { data, error } = await supabase
       .from("clinical_notes")
-      .select(`
-        id,
-        patient_id,
-        title,
-        subjective,
-        objective,
-        assessment,
-        plan,
-        source,
-        status,
-        created_at,
-        patients(full_name)
-      `)
+      .select(RECORD_FIELDS)
       .eq("id", id)
       .eq("created_by", user.id)
       .maybeSingle();
@@ -60,21 +40,141 @@ export async function GET(
     if (error) throw error;
 
     if (!data) {
-      return NextResponse.json(
-        { error: "Clinical record not found" },
-        { status: 404, headers }
+      return jsonError("Clinical record not found", 404);
+    }
+
+    return jsonResult({ record: withPatientName(data) });
+
+  } catch (error) {
+    return databaseFailure(error, "Unable to retrieve clinical record");
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: Context
+) {
+  try {
+    const { id } = await params;
+    const { supabase, user, error: authError } = await requireUser();
+
+    if (authError || !user) {
+      return jsonError("Unauthorized", 401);
+    }
+
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
+    }
+
+    if (!isUuid(id)) {
+      return jsonError("Invalid record ID", 400);
+    }
+
+    const payload = await readJson(request, RECORD_JSON_LIMIT);
+    if (!payload.ok) return payload.response;
+
+    const parsed = parseNotePatch(payload.body);
+    if (!parsed.ok) return jsonError(parsed.error, 400);
+
+    const update = parsed.value === "finalize"
+      ? { status: FINAL_STATUS }
+      : {
+          title: parsed.value.title,
+          subjective: parsed.value.subjective,
+          objective: parsed.value.objective,
+          assessment: parsed.value.assessment,
+          plan: parsed.value.plan,
+          ...(parsed.value.finalize ? { status: FINAL_STATUS } : {}),
+        };
+
+    const { data, error } = await supabase
+      .from("clinical_notes")
+      .update(update)
+      .eq("id", id)
+      .eq("created_by", user.id)
+      .eq("status", DRAFT_STATUS)
+      .select(RECORD_FIELDS)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      const { data: existing, error: readError } = await supabase
+        .from("clinical_notes")
+        .select("status")
+        .eq("id", id)
+        .eq("created_by", user.id)
+        .maybeSingle();
+
+      if (readError) throw readError;
+
+      if (!existing) return jsonError("Clinical record not found", 404);
+
+      return jsonError(
+        existing.status === FINAL_STATUS
+          ? "Finalized notes cannot be changed."
+          : "That change is not allowed.",
+        409,
       );
     }
 
-    return NextResponse.json(
-      { record: data },
-      { headers }
-    );
+    return jsonResult({
+      message: data.status === FINAL_STATUS ? "Clinical note finalized." : "Clinical note updated.",
+      record: withPatientName(data),
+    });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to retrieve clinical record" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to update clinical note");
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: Context
+) {
+  try {
+    const { id } = await params;
+    const { supabase, user, error: authError } = await requireUser();
+
+    if (authError || !user) {
+      return jsonError("Unauthorized", 401);
+    }
+
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
+    }
+
+    if (!isUuid(id)) {
+      return jsonError("Invalid record ID", 400);
+    }
+
+    const { data, error } = await supabase
+      .from("clinical_notes")
+      .delete()
+      .eq("id", id)
+      .eq("created_by", user.id)
+      .eq("status", DRAFT_STATUS)
+      .select("id")
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      const { data: existing, error: readError } = await supabase
+        .from("clinical_notes")
+        .select("status")
+        .eq("id", id)
+        .eq("created_by", user.id)
+        .maybeSingle();
+
+      if (readError) throw readError;
+      if (!existing) return jsonError("Clinical record not found", 404);
+      return jsonError("Finalized notes cannot be deleted.", 409);
+    }
+
+    return jsonResult({ message: "Draft deleted." });
+
+  } catch (error) {
+    return databaseFailure(error, "Unable to delete clinical note");
   }
 }

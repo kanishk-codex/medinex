@@ -44,7 +44,7 @@ export default function Login() {
   }
 
   return (
-    <section className="flex min-h-screen items-center justify-center p-6">
+    <section className="flex flex-1 items-center justify-center p-6">
 
       <div className="w-full max-w-md rounded-2xl bg-white p-8">
 

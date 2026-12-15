@@ -1,12 +1,10 @@
-
-import { NextResponse } from "next/server";
+import { isOpenStatus } from "../../../lib/appointments";
+import { jsonError, jsonResult } from "../../../lib/http";
+import { embeddedName } from "../../../lib/rows";
 import { createServerSupabase } from "../../../lib/server";
-
 import { AI_NOTE_SOURCE } from "../../../lib/soap";
 
-const headers = {
-  "Cache-Control": "no-store",
-};
+const RECENT_OPEN_MS = 12 * 60 * 60 * 1000;
 
 export async function GET() {
   try {
@@ -16,13 +14,10 @@ export async function GET() {
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    const [patients, appointments, clinicalNotes, aiNotes] =
+    const [patients, appointments, clinicalNotes, aiNotes, openAppointments] =
       await Promise.all([
 
         supabase
@@ -48,11 +43,21 @@ export async function GET() {
             head: true,
           })
           .eq("created_by", user.id),
+
         supabase
           .from("clinical_notes")
           .select("id", { count: "exact", head: true })
           .eq("created_by", user.id)
           .eq("source", AI_NOTE_SOURCE),
+
+        supabase
+          .from("appointments")
+          .select("id, appointment_at, reason, status, patients(full_name)")
+          .eq("created_by", user.id)
+          .gte("appointment_at", new Date(Date.now() - RECENT_OPEN_MS).toISOString())
+          .in("status", ["Scheduled", "Checked In", "In Progress"])
+          .order("appointment_at", { ascending: true })
+          .limit(5),
       ]);
 
     if (
@@ -60,6 +65,7 @@ export async function GET() {
       appointments.error ||
       clinicalNotes.error ||
       aiNotes.error ||
+      openAppointments.error ||
       aiNotes.count === null ||
       patients.count === null ||
       appointments.count === null ||
@@ -68,21 +74,24 @@ export async function GET() {
       throw new Error("Unable to retrieve statistics");
     }
 
-    return NextResponse.json(
-      {
-        totalPatients: patients.count,
-        appointments: appointments.count,
-        clinicalNotes: clinicalNotes.count,
-        aiConsultations: aiNotes.count,
-        database: "connected",
-      },
-      { headers }
-    );
+    return jsonResult({
+      totalPatients: patients.count,
+      appointments: appointments.count,
+      clinicalNotes: clinicalNotes.count,
+      aiConsultations: aiNotes.count,
+      database: "connected",
+      upcoming: (openAppointments.data ?? [])
+        .filter((row) => isOpenStatus(row.status))
+        .map((row) => ({
+          id: row.id,
+          appointment_at: row.appointment_at,
+          reason: row.reason,
+          status: row.status,
+          patient_name: embeddedName(row.patients),
+        })),
+    });
 
   } catch {
-    return NextResponse.json(
-      { error: "Unable to load dashboard statistics" },
-      { status: 500, headers }
-    );
+    return jsonError("Unable to load dashboard statistics", 500);
   }
 }

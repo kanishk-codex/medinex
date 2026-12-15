@@ -9,6 +9,7 @@ export default function Settings() {
   const [email, setEmail] = useState("");
   const [accountError, setAccountError] = useState("");
   const [accountLoading, setAccountLoading] = useState(true);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -44,10 +45,24 @@ export default function Settings() {
       setError("The passwords do not match.");
       return;
     }
+    if (!email) {
+      setError("Sign in again before changing the password.");
+      return;
+    }
     setLoading(true);
     try {
-      const { error: updateError } = await createAuthClient().auth.updateUser({ password });
+      const supabase = createAuthClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password: currentPassword,
+      });
+      if (signInError) {
+        setError("The current password is incorrect.");
+        return;
+      }
+      const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
+      setCurrentPassword("");
       setPassword("");
       setConfirmPassword("");
       setMessage("Password updated.");
@@ -77,6 +92,10 @@ export default function Settings() {
           <h2 className="text-xl font-semibold">Change password</h2>
           <form onSubmit={changePassword} className="mt-5 space-y-4">
             <div>
+              <label className="block text-sm font-medium" htmlFor="current-password">Current password</label>
+              <input id="current-password" type="password" autoComplete="current-password" required value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 p-3" />
+            </div>
+            <div>
               <label className="block text-sm font-medium" htmlFor="new-password">New password</label>
               <input id="new-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 p-3" />
             </div>
@@ -86,7 +105,7 @@ export default function Settings() {
             </div>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
-            <button disabled={loading} className="rounded-lg bg-emerald-700 px-5 py-3 font-medium text-white disabled:opacity-60">
+            <button type="submit" disabled={loading || accountLoading || !email} className="rounded-lg bg-emerald-700 px-5 py-3 font-medium text-white disabled:opacity-60">
               {loading ? "Updating…" : "Update password"}
             </button>
           </form>

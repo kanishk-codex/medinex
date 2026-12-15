@@ -4,12 +4,21 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+type UpcomingAppointment = {
+  id: string;
+  appointment_at: string;
+  reason: string;
+  status: string;
+  patient_name: string;
+};
+
 type DashboardStats = {
   totalPatients: number;
   appointments: number;
   clinicalNotes: number;
   aiConsultations: number;
   database: string;
+  upcoming?: UpcomingAppointment[];
 };
 
 export default function Home() {
@@ -150,6 +159,35 @@ export default function Home() {
             </p>
           </Link>
         ))}
+      </div>
+
+      <div className="mt-8 rounded-xl bg-white p-6 shadow-sm">
+        <h2 className="text-xl font-semibold">Next appointments</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          Scheduled, checked in, or in progress.
+        </p>
+        {loading ? (
+          <p role="status" className="mt-4 text-slate-500">Loading appointments...</p>
+        ) : !stats ? null : (stats.upcoming ?? []).length === 0 ? (
+          <p className="mt-4 text-slate-600">No open appointments.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {(stats.upcoming ?? []).map((appointment) => (
+              <li key={appointment.id} className="flex flex-wrap items-baseline justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <Link href="/appointments" className="font-semibold text-emerald-800 hover:underline">
+                    {appointment.patient_name || "Registered patient"}
+                  </Link>
+                  <p className="mt-1 text-sm text-slate-600">{appointment.reason}</p>
+                </div>
+                <p className="text-sm text-slate-600">
+                  {new Date(appointment.appointment_at).toLocaleString()}
+                  <span className="ml-2 rounded-lg bg-slate-100 px-2 py-1 text-slate-700">{appointment.status}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="mt-8 rounded-xl border-l-4 border-l-emerald-700 bg-white p-6">

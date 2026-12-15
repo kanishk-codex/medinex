@@ -93,6 +93,7 @@ export default function Patients() {
       ]);
 
       setMessage("Patient registered successfully.");
+      setSearch("");
 
       setName("");
       setAge("");

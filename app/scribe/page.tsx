@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import ScribeDraft from "../../components/ScribeDraft";
 import { MAX_TRANSCRIPT_LENGTH, MIN_TRANSCRIPT_LENGTH, soapFields, type SoapNote } from "../../lib/soap";
 
@@ -19,7 +20,7 @@ type RecordingState =
 
 export default function AIScribe() {
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [patientId, setPatientId] = useState("");
+  const [patientChoice, setPatientChoice] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
 
   const [status, setStatus] =
@@ -44,6 +45,11 @@ export default function AIScribe() {
   const busy = transcribing || generatingSoap || savingDraft;
   const transcriptLength = transcript.trim().length;
   const validTranscript = transcriptLength >= MIN_TRANSCRIPT_LENGTH && transcriptLength <= MAX_TRANSCRIPT_LENGTH;
+  const searchParams = useSearchParams();
+  const requestedPatient = searchParams.get("patient") ?? "";
+  const patientId = patientChoice ?? (
+    patients.some((patient) => patient.id === requestedPatient) ? requestedPatient : ""
+  );
   const selectedPatient = patients.find(patient => patient.id === patientId);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -174,6 +180,21 @@ export default function AIScribe() {
     setError("");
     setAudioNote("");
     setStatus("completed");
+
+    const probe = document.createElement("audio");
+    probe.preload = "metadata";
+    probe.src = url;
+    probe.onloadedmetadata = () => {
+      if (!mountedRef.current || urlRef.current !== url) return;
+      if (Number.isFinite(probe.duration) && probe.duration > 300) {
+        URL.revokeObjectURL(url);
+        urlRef.current = "";
+        setAudioUrl("");
+        setImportedAudio(false);
+        setStatus("idle");
+        setError("Choose a recording of five minutes or less.");
+      }
+    };
   }
 
   function releaseMicrophone() {
@@ -473,7 +494,7 @@ export default function AIScribe() {
     setAudioUrl("");
     setSeconds(0);
     setConsent(false);
-    setPatientId("");
+    setPatientChoice("");
     setStatus("idle");
     setError("");
   }
@@ -521,7 +542,7 @@ export default function AIScribe() {
           value={patientId}
           disabled={status !== "idle" || loading}
           onChange={(e) => {
-            setPatientId(e.target.value);
+            setPatientChoice(e.target.value);
             setConsent(false);
           }}
           className="w-full border border-slate-300
@@ -543,6 +564,9 @@ export default function AIScribe() {
 
         {!loading && !patients.length && !error && (
           <p className="mt-3 text-sm"><Link href="/patients" className="text-emerald-700 underline">Register a fictional patient</Link> to start a consultation.</p>
+        )}
+        {!loading && requestedPatient && patients.length > 0 && !patients.some((patient) => patient.id === requestedPatient) && (
+          <p className="mt-3 text-sm text-slate-600">That patient is not in this workspace.</p>
         )}
         <label className="flex items-start gap-3 mt-6">
 
