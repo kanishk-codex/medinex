@@ -1,4 +1,5 @@
 import { isOpenStatus } from "../../../lib/appointments";
+import { enforceDoctor } from "../../../lib/guard";
 import { jsonError, jsonResult } from "../../../lib/http";
 import { embeddedName } from "../../../lib/rows";
 import { createServerSupabase } from "../../../lib/server";
@@ -16,6 +17,9 @@ export async function GET() {
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     const [patients, appointments, clinicalNotes, aiNotes, openAppointments] =
       await Promise.all([

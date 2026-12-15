@@ -1,6 +1,6 @@
 # Medinex
 
-Medinex is a single-user clinical workspace prototype built with Next.js, Supabase Auth, and Supabase Postgres. It includes patient, appointment, and clinical-note workflows, plus an AI scribe that transcribes audio and drafts SOAP notes for clinician review.
+Medinex is a clinical workspace built with Next.js, Supabase Auth, and Supabase Postgres. Doctors keep their own patients, appointments, and notes, plus an AI scribe that transcribes audio and drafts SOAP notes for review. Hospitals see their doctors and the open schedule. Patients see visits and finalized notes linked to their login. The platform owner reviews hospitals and sees counts.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ Medinex is a single-user clinical workspace prototype built with Next.js, Supaba
    supabase db push
    ```
 
-   The migration creates the application tables, indexes, user ownership policies, and the public operational health row. It does not create Auth users; create those in Supabase Auth or through an approved signup flow.
+   The migrations create the application tables, indexes, user ownership policies, account roles, and the public operational health row. They do not create Auth users. People sign up in the app, or you create them in Supabase Auth. Add `http://localhost:3000/auth/callback` to the Supabase Auth redirect URLs so email confirmation and password reset can return to the app.
 4. Set up the local AI tools described in [AI scribe setup](#ai-scribe-setup).
 5. Start the app with `npm run dev` and visit `http://localhost:3000`.
 
@@ -30,6 +30,7 @@ Medinex is a single-user clinical workspace prototype built with Next.js, Supaba
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Supabase publishable/anon key used by browser and cookie-aware server clients |
+| `MEDINEX_OWNER_EMAILS` | No | Optional comma-separated lock for the owner pages. It does not grant the owner role. Leave it empty to follow the database role from `grant_platform_owner`. |
 | `MEDINEX_WHISPER_MODEL_PATH` | Local transcription | Optional override for the Whisper.cpp model file |
 | `MEDINEX_FFMPEG_PATH` | Local transcription | Optional override for `ffmpeg` executable |
 | `MEDINEX_FFPROBE_PATH` | Local transcription | Optional override for `ffprobe` executable |
@@ -52,11 +53,21 @@ Install Ollama and pull the default SOAP model with `ollama pull qwen3:4b-instru
 
 ## Database and access model
 
-`supabase/migrations/202612140001_initial_schema.sql` defines `patients`, `appointments`, `clinical_notes`, and `system_health`. `202612140002_note_lifecycle.sql` adds update timestamps, keeps finalized notes from being edited or deleted directly, and forces row level security. Apply both with `supabase db push`. User-owned rows use `created_by = auth.uid()`. Composite foreign keys prevent an appointment or note from referring to another user's patient. RLS is a second layer; the application API also checks the session and scopes queries to the authenticated user.
+`supabase/migrations/202612140001_initial_schema.sql` defines `patients`, `appointments`, `clinical_notes`, and `system_health`. `202612140002_note_lifecycle.sql` adds update timestamps, keeps finalized notes from being edited or deleted directly, and forces row level security. `202612150001_account_roles.sql` adds `profiles`, `hospitals`, `hospital_memberships`, and links a patient login to charts. Apply all three with `supabase db push`.
 
-Notes start as drafts. A draft can be edited, finalized, or deleted. A finalized note stays as written. Deleting a patient also deletes that patient's appointments and notes.
+Doctor-owned rows still use `created_by = auth.uid()`. Composite foreign keys prevent an appointment or note from referring to another doctor's patient. Existing Auth users are backfilled as doctors. RLS is a second layer; the application also checks the session and the role.
 
-This schema is a personal workspace model. It does not implement shared clinics, organization membership, staff roles, invitations, audit events, retention rules, or multi-user patient sharing. Design and review those access rules before adding organization access.
+Notes start as drafts. A draft can be edited, finalized, or deleted by the doctor who wrote it. A finalized note stays as written. A patient login can read finalized notes and appointments only after a doctor links that email to the chart. A hospital can read the open schedule of doctors who have joined and been accepted. The owner can read account and hospital rows and platform counts, not note text.
+
+There is no public sign-up for the owner role. In the Supabase SQL editor:
+
+```sql
+select public.grant_platform_owner('you@example.com');
+```
+
+If that person already has an account, the role becomes owner. If they do not, the email is allowlisted and the next sign-up becomes the owner. Set `MEDINEX_OWNER_EMAILS` only when this server should refuse owner pages for any other address. That variable does not grant the role.
+
+Hospital sign-up stays pending until an owner approves it. Doctor and patient sign-ups are active immediately. One account has one role.
 
 ## Deploying the web app
 

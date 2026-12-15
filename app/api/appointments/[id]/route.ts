@@ -2,6 +2,7 @@ import { APPOINTMENT_FIELDS, APPOINTMENT_JSON_LIMIT, parseAppointmentPatch } fro
 import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../lib/http";
 import { isUuid, sameOrigin } from "../../../../lib/ids";
 import { withPatientName } from "../../../../lib/rows";
+import { enforceDoctor } from "../../../../lib/guard";
 import { createServerSupabase } from "../../../../lib/server";
 
 type Context = {
@@ -23,6 +24,9 @@ export async function PATCH(
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);

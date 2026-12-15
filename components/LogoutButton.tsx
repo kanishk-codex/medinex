@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createAuthClient } from "../lib/auth";
 
-export default function LogoutButton() {
+export default function LogoutButton({ compact = false }: { compact?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -13,32 +13,34 @@ export default function LogoutButton() {
 
     try {
       const supabase = createAuthClient();
-      const { error } = await supabase.auth.signOut();
-
-      if (error) {
-        throw error;
-      }
-
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
       window.location.replace("/login");
     } catch {
-      setError("Logout failed. Please try again.");
+      setError("Sign out failed. Try again.");
       setLoading(false);
     }
   }
 
   return (
-    <div className="text-right">
+    <div className={compact ? "md:text-center" : ""}>
       <button
         type="button"
         onClick={handleLogout}
         disabled={loading}
-        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+        className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-50"
       >
-        {loading ? "Signing out..." : "Log out"}
+        <span className={compact ? "md:sr-only" : ""}>
+          {loading ? "Signing out..." : "Sign out"}
+        </span>
+        {compact && (
+          <span className="hidden md:inline" aria-hidden="true">
+            {loading ? "..." : "Out"}
+          </span>
+        )}
       </button>
-
       {error && (
-        <p role="alert" className="mt-1 max-w-48 text-sm text-red-700">
+        <p role="alert" className="mt-2 text-sm text-red-700">
           {error}
         </p>
       )}

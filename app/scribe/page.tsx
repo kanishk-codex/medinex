@@ -623,6 +623,7 @@ export default function AIScribe() {
 
           {status === "idle" && (
             <button
+              type="button"
               onClick={startRecording}
               disabled={
                 loading || !patientId || !consent
@@ -650,6 +651,7 @@ export default function AIScribe() {
 
           {status === "recording" && (
             <button
+              type="button"
               onClick={pauseRecording}
               className="bg-amber-600 px-6 py-3
                 rounded-lg"
@@ -660,6 +662,7 @@ export default function AIScribe() {
 
           {status === "paused" && (
             <button
+              type="button"
               onClick={resumeRecording}
               className="bg-emerald-600 px-6 py-3
                 rounded-lg"
@@ -671,6 +674,7 @@ export default function AIScribe() {
           {(status === "recording" ||
             status === "paused") && (
             <button
+              type="button"
               onClick={stopRecording}
               className="bg-red-600 px-6 py-3
                 rounded-lg"
@@ -709,11 +713,11 @@ export default function AIScribe() {
             <option value="auto">Automatic detection</option>
           </select>
           <div className="mt-4 flex flex-wrap gap-3">
-            <button onClick={transcribeRecording} disabled={busy || saved}
+            <button type="button" onClick={transcribeRecording} disabled={busy || saved}
               className="rounded-lg bg-emerald-700 px-5 py-3 text-white disabled:opacity-50">
               {transcribing ? "Transcribing…" : transcribed ? "Transcribe again" : "Transcribe recording"}
             </button>
-            <button onClick={discardRecording} disabled={busy}
+            <button type="button" onClick={discardRecording} disabled={busy}
               className="rounded-lg border border-slate-300 px-5 py-3 disabled:opacity-50">
               {saved ? "Start another consultation" : "Discard consultation"}
             </button>
@@ -748,7 +752,7 @@ export default function AIScribe() {
           {!soap && (
             <>
               <p className="mt-2 text-sm text-slate-600">Generate a draft from the checked transcript. Review each section before saving to Medical Records.</p>
-              <button onClick={generateSOAP}
+              <button type="button" onClick={generateSOAP}
                 disabled={!patientId || !consent || !transcribed || !validTranscript || busy || status !== "completed"}
                 className="mt-5 rounded-lg bg-emerald-700 px-5 py-3 font-semibold text-white disabled:opacity-50">
                 {generatingSoap ? "Generating SOAP draft…" : "Generate AI SOAP notes"}
