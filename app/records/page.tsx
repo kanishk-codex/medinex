@@ -571,6 +571,7 @@ export default function MedicalRecords() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() =>
                     setOverride({
                       query: recordQuery,

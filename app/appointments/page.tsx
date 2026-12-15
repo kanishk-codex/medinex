@@ -459,7 +459,7 @@ export default function Appointments() {
             aria-label="Filter appointments"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            className="border border-slate-300 rounded-lg p-2"
+            className="min-h-11 border border-slate-300 rounded-lg px-3"
           >
             <option>All</option>
 
@@ -507,6 +507,7 @@ export default function Appointments() {
                     </p>
                     <button
                       type="button"
+                      className="mt-3 min-h-11 text-sm font-semibold text-emerald-800"
                       onClick={() => {
                         rememberSlotWindow();
                         setRescheduleId(appointment.id);
@@ -515,7 +516,6 @@ export default function Appointments() {
                         setError("");
                         setMessage("");
                       }}
-                      className="mt-3 text-sm font-semibold text-emerald-800"
                     >
                       Reschedule
                     </button>
@@ -536,7 +536,7 @@ export default function Appointments() {
                           e.target.value
                         )
                       }
-                      className="border border-emerald-200 bg-emerald-50 rounded-lg p-2"
+                      className="min-h-11 border border-emerald-200 bg-emerald-50 rounded-lg px-3"
                     >
                       {statuses.map((status) => (
                         <option key={status}>

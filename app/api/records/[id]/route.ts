@@ -2,6 +2,7 @@ import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../li
 import { isUuid, sameOrigin } from "../../../../lib/ids";
 import { DRAFT_STATUS, FINAL_STATUS, parseNotePatch, RECORD_FIELDS, RECORD_JSON_LIMIT } from "../../../../lib/notes";
 import { withPatientName } from "../../../../lib/rows";
+import { enforceDoctor } from "../../../../lib/guard";
 import { createServerSupabase } from "../../../../lib/server";
 
 type Context = {
@@ -11,7 +12,8 @@ type Context = {
 async function requireUser() {
   const supabase = await createServerSupabase();
   const { data: { user }, error } = await supabase.auth.getUser();
-  return { supabase, user, error };
+  const denied = user ? await enforceDoctor(supabase, user) : null;
+  return { supabase, user, error, denied };
 }
 
 export async function GET(
@@ -20,11 +22,13 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const { supabase, user, error: authError } = await requireUser();
+    const { supabase, user, error: authError, denied } = await requireUser();
 
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    if (denied) return denied;
 
     if (!isUuid(id)) {
       return jsonError("Invalid record ID", 400);
@@ -56,11 +60,13 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const { supabase, user, error: authError } = await requireUser();
+    const { supabase, user, error: authError, denied } = await requireUser();
 
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);
@@ -134,11 +140,13 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const { supabase, user, error: authError } = await requireUser();
+    const { supabase, user, error: authError, denied } = await requireUser();
 
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);

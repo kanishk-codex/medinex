@@ -3,6 +3,7 @@ import { optionalPatientId, sameOrigin } from "../../../lib/ids";
 import { AI_NOTE_SOURCE, soapFields } from "../../../lib/soap";
 import { parseNoteCreate, RECORD_FIELDS, RECORD_JSON_LIMIT } from "../../../lib/notes";
 import { withPatientName } from "../../../lib/rows";
+import { enforceDoctor } from "../../../lib/guard";
 import { createServerSupabase } from "../../../lib/server";
 
 // Retrieve clinical records
@@ -16,6 +17,9 @@ export async function GET(request: Request) {
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     const patient = optionalPatientId(new URL(request.url).searchParams.get("patient_id"));
     if (!patient.ok) return jsonError(patient.error, 400);
@@ -52,6 +56,9 @@ export async function POST(request: Request) {
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);
