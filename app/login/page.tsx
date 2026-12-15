@@ -8,7 +8,7 @@ import {
   authMode,
   authPanels,
   isAccountRole,
-  roleLabel,
+  signInDecision,
   signupRole,
   type AccountRole,
   type AuthMode,
@@ -45,7 +45,11 @@ export default function Login() {
   const role: AccountRole = isAccountRole(requestedRole) ? requestedRole : "doctor";
   const mode = authMode(searchParams.get("mode"), role);
   const panel = authPanels.find((item) => item.id === role) ?? authPanels[0];
-  const linkError = searchParams.get("error") === "link";
+  const linkError = searchParams.get("error") === "link"
+    ? "That link expired. Request a new one."
+    : searchParams.get("error") === "role"
+      ? "The account role could not be read, so you were not placed in the doctor workspace."
+      : "";
 
   const [fullName, setFullName] = useState("");
   const [hospitalName, setHospitalName] = useState("");
@@ -79,21 +83,23 @@ export default function Login() {
     writeAuth(role, nextMode);
   }
 
-  async function finishSignedIn(expected: AccountRole, allowDifferentRole: boolean) {
+  async function finishSignedIn(expected: AccountRole, fromSignUp: boolean) {
     const response = await fetch("/api/account", { cache: "no-store" });
     const body = await response.json().catch(() => null);
-    if (!response.ok || !body || !isAccountRole(body.role) || typeof body.home !== "string") {
-      setError(body?.error || "Signed in, but the account could not be loaded.");
+    const decision = signInDecision(expected, {
+      role: isAccountRole(body?.role) ? body.role : null,
+      unresolved: !response.ok || body?.unresolved === true || !isAccountRole(body?.role),
+    }, { fromSignUp, email: email.trim() });
+
+    if (decision.type === "enter") {
+      router.replace(decision.home);
+      router.refresh();
       return;
     }
-    if (!allowDifferentRole && body.role !== expected) {
-      await createAuthClient().auth.signOut();
-      writeAuth(body.role, "signin");
-      setError(`This email is a ${roleLabel(body.role).toLowerCase()} account. Use that sign-in.`);
-      return;
-    }
-    router.replace(body.home);
-    router.refresh();
+
+    await createAuthClient().auth.signOut();
+    if (decision.type === "wrong-panel") writeAuth(decision.role, "signin");
+    setError(decision.message);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -187,7 +193,7 @@ export default function Login() {
     }
   }
 
-  const visibleError = error || (linkError && !notice ? "That link expired. Request a new one." : "");
+  const visibleError = error || (linkError && !notice ? linkError : "");
   const heading = mode === "forgot" ? "Reset password" : mode === "signup" ? "Create account" : "Sign in";
   const copy = mode === "forgot"
     ? "Enter the email on the account. If it matches, a reset link is sent."
