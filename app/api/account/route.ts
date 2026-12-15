@@ -21,6 +21,9 @@ export async function GET() {
     if (error || !user) return jsonError("Unauthorized", 401);
 
     const account = await readProfile(supabase, user);
+    if (account.unresolved || !account.role || !account.home) {
+      return jsonError("The account role could not be read. You were not signed in as a doctor.", 409);
+    }
     let memberships: WorkspaceMembership[] = [];
     let hospital: WorkspaceHospital | null = null;
 

@@ -30,6 +30,13 @@ export async function requireAccount(
     return { ok: false as const, response: jsonError("Unable to load the account", 500) };
   }
 
+  if (account.unresolved || !account.role || !account.home) {
+    return {
+      ok: false as const,
+      response: jsonError("The account role could not be read. You were not signed in as a doctor.", 409),
+    };
+  }
+
   if (account.unavailable) {
     return {
       ok: false as const,

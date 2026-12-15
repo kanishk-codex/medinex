@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { doctorGuard, readProfile } from "../lib/account.ts";
 import {
   authPanels,
+  effectiveRole,
   homeForRole,
   initials,
   isAuthScreen,
@@ -11,6 +12,7 @@ import {
   ownerEmails,
   roleCanAccess,
   safeNextPath,
+  signInDecision,
   signupRole,
 } from "../lib/roles.ts";
 
@@ -97,22 +99,24 @@ test("owner env lock is a list of emails and does not grant the role by itself",
   assert.deepEqual(ownerEmails(""), []);
 });
 
-test("missing profiles stay on the doctor workspace and a listed owner is not blocked", async () => {
+test("a missing or unreadable role does not open the doctor home", async () => {
   const missing = await readProfile(
     profileClient({ data: null, error: { code: "PGRST205", message: "Could not find the table public.profiles" } }),
     { id: "user-1", email: "ada@clinic.test" },
   );
-  assert.equal(missing.unavailable, true);
-  assert.equal(missing.role, "doctor");
-  assert.equal(doctorGuard(missing), "allow");
+  assert.equal(missing.unresolved, true);
+  assert.equal(missing.role, null);
+  assert.equal(missing.home, null);
+  assert.equal(doctorGuard(missing), "deny");
 
   const backfill = await readProfile(
     profileClient({ data: null, error: null }),
     { id: "user-1", email: "ada@clinic.test" },
     [],
   );
-  assert.equal(backfill.role, "doctor");
-  assert.equal(backfill.blocked, false);
+  assert.equal(backfill.unresolved, true);
+  assert.equal(backfill.home, null);
+  assert.equal(doctorGuard(backfill), "deny");
 
   const owner = await readProfile(
     profileClient({
@@ -125,6 +129,9 @@ test("missing profiles stay on the doctor workspace and a listed owner is not bl
   assert.equal(owner.role, "owner");
   assert.equal(owner.blocked, false);
   assert.equal(owner.home, "/owner");
+  assert.equal(roleCanAccess("owner", "/"), false);
+  assert.equal(roleCanAccess("owner", "/patients"), false);
+  assert.equal(roleCanAccess("owner", "/owner"), true);
 
   const lockedOut = await readProfile(
     profileClient({
@@ -134,6 +141,8 @@ test("missing profiles stay on the doctor workspace and a listed owner is not bl
     { id: "user-1", email: "ada@clinic.test" },
     ["other@clinic.test"],
   );
+  assert.equal(lockedOut.role, "owner");
+  assert.equal(lockedOut.home, "/owner");
   assert.equal(lockedOut.blocked, true);
   assert.equal(doctorGuard(lockedOut), "deny");
 
@@ -144,8 +153,73 @@ test("missing profiles stay on the doctor workspace and a listed owner is not bl
     }),
     { id: "user-2", email: "grace@clinic.test" },
   );
+  assert.equal(patient.role, "patient");
   assert.equal(doctorGuard(patient), "deny");
-  assert.equal(roleCanAccess(patient.role, "/records"), false);
+  assert.equal(roleCanAccess("patient", "/records"), false);
+});
+
+test("owners always redirect to /owner, including an allowlisted doctor row", () => {
+  assert.equal(effectiveRole("doctor", true), "owner");
+  assert.equal(effectiveRole(null, true), "owner");
+  assert.equal(effectiveRole("doctor", false), "doctor");
+  assert.equal(effectiveRole(null, false), null);
+
+  assert.deepEqual(signInDecision("owner", { role: "owner", unresolved: false }), {
+    type: "enter",
+    home: "/owner",
+  });
+  assert.deepEqual(signInDecision("doctor", { role: "owner", unresolved: false }), {
+    type: "enter",
+    home: "/owner",
+  });
+  assert.deepEqual(signInDecision("hospital", { role: "owner", unresolved: false }), {
+    type: "enter",
+    home: "/owner",
+  });
+
+  const notOwner = signInDecision("owner", { role: "doctor", unresolved: false }, { email: "ada@clinic.test" });
+  assert.equal(notOwner.type, "not-owner");
+  if (notOwner.type === "not-owner") {
+    assert.match(notOwner.message, /not an owner/);
+    assert.match(notOwner.message, /ada@clinic\.test/);
+    assert.equal("home" in notOwner, false);
+  }
+
+  const unresolved = signInDecision("owner", { role: null, unresolved: true });
+  assert.equal(unresolved.type, "unresolved");
+  if (unresolved.type === "unresolved") assert.match(unresolved.message, /not opened as a doctor/);
+
+  const wrongPanel = signInDecision("hospital", { role: "doctor", unresolved: false });
+  assert.equal(wrongPanel.type, "wrong-panel");
+  if (wrongPanel.type === "wrong-panel") assert.equal(wrongPanel.role, "doctor");
+});
+
+test("the owner repair result is what sign-in follows", async () => {
+  const client = {
+    rpc: async () => ({
+      data: {
+        resolved: true,
+        account_role: "owner",
+        status: "active",
+        full_name: "Ada",
+        email: "ada@clinic.test",
+        allowlisted: true,
+      },
+      error: null,
+    }),
+    from() {
+      throw new Error("profile select should not run when the owner repair succeeds");
+    },
+  } as unknown as SupabaseClient;
+
+  const account = await readProfile(client, { id: "user-1", email: "ada@clinic.test" });
+  assert.equal(account.role, "owner");
+  assert.equal(account.home, "/owner");
+  assert.equal(account.unresolved, false);
+  assert.equal(signInDecision("doctor", { role: account.role, unresolved: account.unresolved }).type, "enter");
+  assert.equal(signInDecision("doctor", { role: account.role, unresolved: account.unresolved }).type === "enter"
+    ? signInDecision("doctor", { role: account.role, unresolved: account.unresolved }).home
+    : null, "/owner");
 });
 
 test("initials come from the name", () => {

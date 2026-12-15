@@ -30,8 +30,12 @@ export async function GET(request: Request) {
 
   try {
     const account = await readProfile(supabase, user);
-    return NextResponse.redirect(new URL(account.home, url.origin));
+    const home = account.role === "owner" ? "/owner" : account.home;
+    if (account.unresolved || !home) {
+      return NextResponse.redirect(new URL("/login?error=role", url.origin));
+    }
+    return NextResponse.redirect(new URL(home, url.origin));
   } catch {
-    return NextResponse.redirect(new URL("/", url.origin));
+    return NextResponse.redirect(new URL("/login?error=role", url.origin));
   }
 }

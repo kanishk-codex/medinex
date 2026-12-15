@@ -80,6 +80,12 @@ export function roleLabel(role: AccountRole) {
   return panel?.label ?? "Doctor";
 }
 
+export function normalizeRole(value: unknown): AccountRole | null {
+  if (typeof value !== "string") return null;
+  const role = value.trim().toLowerCase();
+  return isAccountRole(role) ? role : null;
+}
+
 export function homeForRole(role: AccountRole) {
   switch (role) {
     case "owner":
@@ -91,6 +97,58 @@ export function homeForRole(role: AccountRole) {
     default:
       return "/";
   }
+}
+
+// An allowlisted email is an owner even when the profile row is still the doctor backfill.
+export function effectiveRole(profileRole: AccountRole | null, allowlisted: boolean): AccountRole | null {
+  if (allowlisted) return "owner";
+  return profileRole;
+}
+
+export function ownerGrantSnippet(email: string) {
+  const safe = email.replaceAll("'", "''");
+  return `update public.profiles set role = 'owner', status = 'active' where lower(email) = lower('${safe}');`;
+}
+
+export type SignInDecision =
+  | { type: "enter"; home: string }
+  | { type: "wrong-panel"; role: AccountRole; message: string }
+  | { type: "not-owner"; message: string }
+  | { type: "unresolved"; message: string };
+
+export function signInDecision(
+  panel: AccountRole,
+  account: { role: AccountRole | null; unresolved: boolean },
+  options?: { fromSignUp?: boolean; email?: string },
+): SignInDecision {
+  if (account.unresolved || !account.role) {
+    return {
+      type: "unresolved",
+      message: "The account role could not be read, so this sign-in was not opened as a doctor. Apply the latest database migration, then try again.",
+    };
+  }
+
+  if (account.role === "owner") {
+    return { type: "enter", home: "/owner" };
+  }
+
+  if (panel === "owner") {
+    const email = options?.email?.trim() || "you@example.com";
+    return {
+      type: "not-owner",
+      message: `This account is not an owner, so it was not opened. In the Supabase SQL editor run: ${ownerGrantSnippet(email)} Then sign in on the Owner panel again.`,
+    };
+  }
+
+  if (!options?.fromSignUp && panel !== account.role) {
+    return {
+      type: "wrong-panel",
+      role: account.role,
+      message: `This email is a ${roleLabel(account.role).toLowerCase()} account. Use that sign-in.`,
+    };
+  }
+
+  return { type: "enter", home: homeForRole(account.role) };
 }
 
 export function navigationFor(role: AccountRole): NavItem[] {

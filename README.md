@@ -67,6 +67,14 @@ select public.grant_platform_owner('you@example.com');
 
 If that person already has an account, the role becomes owner. If they do not, the email is allowlisted and the next sign-up becomes the owner. Set `MEDINEX_OWNER_EMAILS` only when this server should refuse owner pages for any other address. That variable does not grant the role.
 
+If an account that should be the owner still opens the doctor workspace, the profile row is still `doctor` (existing users were backfilled that way). In the SQL editor, with their email:
+
+```sql
+update public.profiles set role = 'owner', status = 'active' where lower(email) = lower('you@example.com');
+```
+
+Then sign in on the Owner panel. Apply `supabase/migrations/202612150002_owner_home.sql` with `supabase db push` as well. That migration repairs allowlisted rows and stops the app from treating a missing role as a doctor.
+
 Hospital sign-up stays pending until an owner approves it. Doctor and patient sign-ups are active immediately. One account has one role.
 
 ## Deploying the web app
