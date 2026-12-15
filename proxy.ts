@@ -75,10 +75,29 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  const account = await readProfile(supabase, user);
+  let account;
+  try {
+    account = await readProfile(supabase, user);
+  } catch {
+    account = null;
+  }
+
+  if (!account || account.unresolved || !account.role || !account.home) {
+    if (pathname === "/login") return response;
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "?error=role";
+    const redirect = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((cookie) => {
+      redirect.cookies.set(cookie);
+    });
+    return redirect;
+  }
+
+  const home = account.role === "owner" ? "/owner" : account.home;
 
   if (pathname === "/login") {
-    return redirectTo(account.home);
+    return redirectTo(home);
   }
 
   if (pathname === "/auth/reset") {
@@ -86,7 +105,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!roleCanAccess(account.role, pathname)) {
-    return redirectTo(account.home);
+    return redirectTo(home);
   }
 
   return response;

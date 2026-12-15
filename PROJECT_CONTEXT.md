@@ -57,7 +57,7 @@ This file describes the Illtrapx/medinex fork. It is not an upstream deployment 
 2. Install dependencies with `npm ci`.
 3. Copy `.env.example` to `.env.local` and set the Supabase URL and publishable key. Do not commit `.env.local`.
 4. Apply the migrations in `supabase/migrations/` with the Supabase CLI (`supabase db push`). That includes `202612150001_account_roles.sql`.
-5. Allow `http://localhost:3000/auth/callback` in the Supabase Auth redirect URLs. To make an owner, run `select public.grant_platform_owner('you@example.com');` in the SQL editor. Do not offer owner on the public sign-up form.
+5. Allow `http://localhost:3000/auth/callback` in the Supabase Auth redirect URLs. To make an owner, run `select public.grant_platform_owner('you@example.com');` in the SQL editor. If that account still opens the doctor workspace, run `update public.profiles set role = 'owner', status = 'active' where lower(email) = lower('you@example.com');` and sign in on the Owner panel. Do not offer owner on the public sign-up form.
 6. For the scribe, install `ffmpeg`, `ffprobe`, `whisper-cli`, a Whisper.cpp model, and Ollama. Paths and the model can be overridden with the `MEDINEX_*` variables in `.env.example`.
 7. Start the app with `npm run dev` and open `http://localhost:3000`.
 8. Use `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` before shipping a change.
