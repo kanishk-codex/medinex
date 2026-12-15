@@ -3,7 +3,9 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { matchesSearch } from "../../lib/notes";
 import { soapFields } from "../../lib/soap";
 
 type Patient = {
@@ -22,6 +24,7 @@ type ClinicalRecord = {
   source: string;
   status: string;
   created_at: string;
+  patient_name?: string;
 };
 
 const emptyNote = {
@@ -38,19 +41,46 @@ export default function MedicalRecords() {
   const [records, setRecords] =
     useState<ClinicalRecord[]>([]);
 
-  const [patientId, setPatientId] = useState("");
+  const [patientChoice, setPatientChoice] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState(emptyNote);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editNote, setEditNote] = useState(emptyNote);
+  const [confirm, setConfirm] = useState<{ id: string; action: "finalize" | "delete" } | null>(null);
+  const [actionId, setActionId] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
   const searchParams = useSearchParams();
-  const [expanded, setExpanded] = useState(searchParams.get("record") ?? "");
+  const requestedPatient = searchParams.get("patient") ?? "";
+  const patientId = patientChoice ?? (
+    patients.some((patient) => patient.id === requestedPatient) ? requestedPatient : ""
+  );
+  const recordQuery = searchParams.get("record") ?? "";
+  const [override, setOverride] = useState<{ query: string; value: string } | null>(null);
+  const expanded = override?.query === recordQuery ? override.value : recordQuery;
 
   useEffect(() => {
+    if (loading || !recordQuery) return;
+    const node = document.getElementById(`record-${recordQuery}`);
+    if (!node) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({
+      block: "start",
+      behavior: reduce ? "auto" : "smooth",
+    });
+  }, [loading, recordQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+
     async function loadData() {
       try {
         const [patientResponse, recordResponse] =
@@ -76,23 +106,34 @@ export default function MedicalRecords() {
           throw new Error("Unable to load records");
         }
 
-        setPatients(patientData.patients);
-        setRecords(recordData.records);
+        if (!cancelled) {
+          setPatients(patientData.patients);
+          setRecords(recordData.records);
+          setLoadError("");
+        }
 
       } catch {
-        setError("Unable to load clinical information.");
+        if (!cancelled) setLoadError("Unable to load clinical information.");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function saveRecord(
     e: FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+
+    if (!Object.values(note).some((value) => value.trim())) {
+      setError("Enter at least one SOAP section.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -124,7 +165,7 @@ export default function MedicalRecords() {
 
       setMessage("Clinical note saved successfully.");
 
-      setPatientId("");
+      setPatientChoice("");
       setTitle("");
       setNote(emptyNote);
 
@@ -140,16 +181,106 @@ export default function MedicalRecords() {
     }
   }
 
-  const filteredRecords = records.filter((record) => {
-    const patientName =
-      patients.find(
-        (p) => p.id === record.patient_id
-      )?.full_name || "";
+  function patientLabel(record: ClinicalRecord) {
+    return record.patient_name
+      || patients.find((patient) => patient.id === record.patient_id)?.full_name
+      || "Registered patient";
+  }
 
-    return `${record.title} ${patientName}`
-      .toLowerCase()
-      .includes(search.toLowerCase());
-  });
+  function beginEdit(record: ClinicalRecord) {
+    setEditingId(record.id);
+    setEditTitle(record.title);
+    setEditNote({
+      subjective: record.subjective,
+      objective: record.objective,
+      assessment: record.assessment,
+      plan: record.plan,
+    });
+    setConfirm(null);
+    setActionError("");
+    setActionMessage("");
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement> | null, finalize: boolean) {
+    event?.preventDefault();
+    if (!Object.values(editNote).some((value) => value.trim())) {
+      setActionError("Enter at least one SOAP section.");
+      return;
+    }
+
+    setActionId(editingId);
+    setActionError("");
+    setActionMessage("");
+
+    try {
+      const response = await fetch(`/api/records/${editingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          ...editNote,
+          ...(finalize ? { status: "Finalized" } : {}),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to update the note");
+      setRecords((previous) => previous.map((record) => record.id === data.record.id ? data.record : record));
+      setEditingId("");
+      setActionMessage(finalize ? "Clinical note finalized." : "Clinical note updated.");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to update the note");
+    } finally {
+      setActionId("");
+    }
+  }
+
+  async function runConfirmedAction() {
+    if (!confirm) return;
+    const { id, action } = confirm;
+    setActionId(id);
+    setActionError("");
+    setActionMessage("");
+
+    try {
+      const response = await fetch(`/api/records/${id}`, {
+        method: action === "delete" ? "DELETE" : "PATCH",
+        headers: action === "delete" ? undefined : { "Content-Type": "application/json" },
+        body: action === "delete" ? undefined : JSON.stringify({ status: "Finalized" }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to update the note");
+
+      if (action === "delete") {
+        setRecords((previous) => previous.filter((record) => record.id !== id));
+        if (expanded === id) setOverride({ query: recordQuery, value: "" });
+        setActionMessage("Draft deleted.");
+      } else {
+        setRecords((previous) => previous.map((record) => record.id === data.record.id ? data.record : record));
+        setActionMessage("Clinical note finalized.");
+      }
+
+      setConfirm(null);
+      setEditingId("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to update the note");
+    } finally {
+      setActionId("");
+    }
+  }
+
+  const filteredRecords = records.filter((record) =>
+    matchesSearch(
+      [
+        record.title,
+        patientLabel(record),
+        record.subjective,
+        record.objective,
+        record.assessment,
+        record.plan,
+      ],
+      search,
+    )
+  );
 
   return (
     <section className="p-6">
@@ -165,6 +296,12 @@ export default function MedicalRecords() {
       <p className="mt-4 bg-amber-50 text-amber-800 text-sm rounded-lg p-3">
         Development environment — fictional clinical data only.
       </p>
+
+      {loadError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {loadError}
+        </p>
+      )}
 
       {/* Record Statistics */}
 
@@ -197,7 +334,7 @@ export default function MedicalRecords() {
             </p>
 
             <h2 className="text-3xl font-bold text-emerald-700 mt-3">
-              {loading ? "..." : stat.value}
+              {loading ? "..." : loadError ? "—" : stat.value}
             </h2>
           </div>
         ))}
@@ -234,7 +371,7 @@ export default function MedicalRecords() {
               required
               value={patientId}
               onChange={(e) =>
-                setPatientId(e.target.value)
+                setPatientChoice(e.target.value)
               }
               className="w-full border border-slate-300 rounded-lg p-3"
             >
@@ -327,6 +464,19 @@ export default function MedicalRecords() {
             </p>
           )}
 
+          {!loading && !loadError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
+            <p className="text-sm text-slate-600">That patient is not in this workspace.</p>
+          )}
+
+          {!loading && !loadError && patients.length === 0 && (
+            <p className="text-sm text-slate-600">
+              <Link href="/patients" className="text-emerald-800 underline">
+                Register a patient
+              </Link>{" "}
+              before writing a note.
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={
@@ -352,6 +502,9 @@ export default function MedicalRecords() {
           Clinical Records
         </h2>
 
+        {actionMessage && <p role="status" className="mt-4 rounded-lg bg-green-50 p-3 text-green-700">{actionMessage}</p>}
+        {actionError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">{actionError}</p>}
+
         <input
           type="search"
           aria-label="Search clinical records"
@@ -362,10 +515,12 @@ export default function MedicalRecords() {
         />
 
         {loading ? (
-          <p className="mt-6">Loading records...</p>
+          <p role="status" className="mt-6">Loading records...</p>
+        ) : loadError ? (
+          <p className="mt-6 text-slate-500">Clinical records unavailable.</p>
         ) : filteredRecords.length === 0 ? (
           <p className="mt-6 text-slate-500">
-            No clinical records found.
+            {search.trim() ? "No clinical records match that search." : "No clinical records yet."}
           </p>
         ) : (
           <div className="space-y-4 mt-6">
@@ -384,10 +539,10 @@ export default function MedicalRecords() {
                       {record.title}
                     </h3>
 
-                    <p className="text-slate-500 mt-2">
-                      {patients.find(
-                        (p) => p.id === record.patient_id
-                      )?.full_name || "Registered Patient"}
+                    <p className="mt-2 text-slate-500">
+                      <Link href={`/patients/${record.patient_id}`} className="text-emerald-800 hover:underline">
+                        {patientLabel(record)}
+                      </Link>
                     </p>
 
                     <p className="text-sm text-slate-500 mt-2">
@@ -399,7 +554,11 @@ export default function MedicalRecords() {
 
                   <div className="flex items-start gap-2">
 
-                    <span className="bg-amber-50 text-amber-700 px-3 py-2 rounded-lg text-sm">
+                    <span className={`rounded-lg px-3 py-2 text-sm ${
+                      record.status === "Finalized"
+                        ? "bg-emerald-50 text-emerald-800"
+                        : "bg-amber-50 text-amber-700"
+                    }`}>
                       {record.status}
                     </span>
 
@@ -413,11 +572,10 @@ export default function MedicalRecords() {
 
                 <button
                   onClick={() =>
-                    setExpanded(
-                      expanded === record.id
-                        ? ""
-                        : record.id
-                    )
+                    setOverride({
+                      query: recordQuery,
+                      value: expanded === record.id ? "" : record.id,
+                    })
                   }
                   aria-expanded={expanded === record.id}
                   className="text-emerald-700 font-semibold mt-5"
@@ -427,7 +585,33 @@ export default function MedicalRecords() {
                     : "View Clinical Note"}
                 </button>
 
-                {expanded === record.id && (
+                {expanded === record.id && editingId === record.id ? (
+                  <form onSubmit={(event) => saveEdit(event, false)} className="mt-6 space-y-4 border-t pt-5">
+                    <div>
+                      <label htmlFor="edit-title" className="mb-2 block text-sm font-medium">Consultation title</label>
+                      <input id="edit-title" required minLength={2} maxLength={150} value={editTitle} onChange={(event) => setEditTitle(event.target.value)} className="w-full rounded-lg border border-slate-300 p-3" />
+                    </div>
+                    {soapFields.map((field) => (
+                      <div key={field.key}>
+                        <label htmlFor={`edit-${field.key}`} className="mb-2 block font-semibold text-emerald-800">
+                          {field.letter} — {field.label}
+                        </label>
+                        <textarea id={`edit-${field.key}`} rows={4} maxLength={10000} value={editNote[field.key]} onChange={(event) => setEditNote((previous) => ({ ...previous, [field.key]: event.target.value }))} className="w-full rounded-lg border border-slate-300 p-3" />
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap gap-3">
+                      <button type="submit" disabled={actionId !== ""} className="rounded-lg bg-emerald-700 px-4 py-3 text-white disabled:opacity-50">
+                        {actionId === record.id ? "Saving..." : "Save draft"}
+                      </button>
+                      <button type="button" disabled={actionId !== ""} onClick={() => saveEdit(null, true)} className="rounded-lg border border-emerald-700 px-4 py-3 text-emerald-800 disabled:opacity-50">
+                        Save and finalize
+                      </button>
+                      <button type="button" onClick={() => setEditingId("")} className="rounded-lg bg-slate-100 px-4 py-3">
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : expanded === record.id ? (
                   <div className="mt-6 space-y-5 border-t pt-5">
 
                     {soapFields.map((field) => (
@@ -445,8 +629,42 @@ export default function MedicalRecords() {
                       </div>
                     ))}
 
+                    {record.status === "Draft" ? (
+                      <div className="flex flex-wrap gap-3">
+                        <button type="button" onClick={() => beginEdit(record)} className="rounded-lg bg-emerald-700 px-4 py-3 text-white">
+                          Edit draft
+                        </button>
+                        <button type="button" onClick={() => { setConfirm({ id: record.id, action: "finalize" }); setActionError(""); }} className="rounded-lg border border-emerald-700 px-4 py-3 text-emerald-800">
+                          Finalize note
+                        </button>
+                        <button type="button" onClick={() => { setConfirm({ id: record.id, action: "delete" }); setActionError(""); }} className="rounded-lg border border-red-200 px-4 py-3 text-red-800">
+                          Delete draft
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-600">Finalized notes stay as written.</p>
+                    )}
+
+                    {confirm?.id === record.id && (
+                      <div className="rounded-lg bg-slate-50 p-4">
+                        <p className="text-sm text-slate-700">
+                          {confirm.action === "delete"
+                            ? "Delete this draft? This cannot be undone."
+                            : "Finalize this note? It stays as written."}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-3">
+                          <button type="button" onClick={runConfirmedAction} disabled={actionId !== ""} className={`rounded-lg px-4 py-3 text-white disabled:opacity-50 ${confirm.action === "delete" ? "bg-red-700" : "bg-emerald-700"}`}>
+                            {actionId === record.id ? "Working..." : confirm.action === "delete" ? "Delete draft" : "Finalize note"}
+                          </button>
+                          <button type="button" onClick={() => setConfirm(null)} className="rounded-lg bg-white px-4 py-3">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
-                )}
+                ) : null}
 
               </article>
             ))}

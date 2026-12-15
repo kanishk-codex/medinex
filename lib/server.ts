@@ -14,11 +14,13 @@ export async function createServerSupabase() {
         },
 
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(
-            ({ name, value, options }) => {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
               cookieStore.set(name, value, options);
-            }
-          );
+            });
+          } catch {
+            // A Server Component cannot write cookies. Route handlers can.
+          }
         },
       },
     }

@@ -1,23 +1,11 @@
-
-import { NextResponse } from "next/server";
+import { APPOINTMENT_FIELDS, APPOINTMENT_JSON_LIMIT, parseAppointmentCreate } from "../../../lib/appointments";
+import { databaseFailure, jsonError, jsonResult, readJson } from "../../../lib/http";
+import { optionalPatientId, sameOrigin } from "../../../lib/ids";
+import { withPatientName } from "../../../lib/rows";
 import { createServerSupabase } from "../../../lib/server";
 
-const headers = {
-  "Cache-Control": "no-store",
-};
-
-const fields = `
-  id,
-  patient_id,
-  appointment_at,
-  reason,
-  status,
-  created_at,
-  patients(full_name)
-`;
-
 // Retrieve appointments
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await createServerSupabase();
 
@@ -25,30 +13,30 @@ export async function GET() {
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    const { data, error } = await supabase
+    const patient = optionalPatientId(new URL(request.url).searchParams.get("patient_id"));
+    if (!patient.ok) return jsonError(patient.error, 400);
+
+    let query = supabase
       .from("appointments")
-      .select(fields)
+      .select(APPOINTMENT_FIELDS)
       .eq("created_by", user.id)
       .order("appointment_at", { ascending: true });
 
+    if (patient.id) query = query.eq("patient_id", patient.id);
+
+    const { data, error } = await query;
+
     if (error) throw error;
 
-    return NextResponse.json(
-      { appointments: data },
-      { headers }
-    );
+    return jsonResult({
+      appointments: (data ?? []).map((row) => withPatientName(row)),
+    });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to load appointments" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to load appointments");
   }
 }
 
@@ -61,94 +49,50 @@ export async function POST(request: Request) {
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (
-      request.headers.get("origin") !==
-      new URL(request.url).origin
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request origin" },
-        { status: 403, headers }
-      );
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
     }
 
-    const body = await request.json().catch(() => null);
+    const payload = await readJson(request, APPOINTMENT_JSON_LIMIT);
+    if (!payload.ok) return payload.response;
 
-    const patient_id = body?.patient_id;
-
-    const reason =
-      typeof body?.reason === "string"
-        ? body.reason.trim()
-        : "";
-
-    const date =
-      typeof body?.appointment_at === "string"
-        ? new Date(body.appointment_at)
-        : new Date(NaN);
-
-    const validId =
-      typeof patient_id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(patient_id);
-
-    if (
-      !validId ||
-      reason.length < 2 ||
-      reason.length > 500 ||
-      !Number.isFinite(date.getTime()) ||
-      date.getTime() <= Date.now()
-    ) {
-      return NextResponse.json(
-        { error: "Invalid appointment information" },
-        { status: 400, headers }
-      );
-    }
+    const appointment = parseAppointmentCreate(payload.body, Date.now());
+    if (!appointment.ok) return jsonError(appointment.error, 400);
 
     const { data: patient, error: patientError } =
       await supabase
         .from("patients")
         .select("id")
-        .eq("id", patient_id)
+        .eq("id", appointment.value.patient_id)
         .eq("created_by", user.id)
         .maybeSingle();
 
     if (patientError) throw patientError;
 
     if (!patient) {
-      return NextResponse.json(
-        { error: "Patient not found" },
-        { status: 404, headers }
-      );
+      return jsonError("Patient not found", 404);
     }
 
     const { data, error } = await supabase
       .from("appointments")
-      .insert({
-        patient_id,
-        appointment_at: date.toISOString(),
-        reason,
-      })
-      .select(fields)
+      .insert(appointment.value)
+      .select(APPOINTMENT_FIELDS)
       .single();
 
     if (error) throw error;
 
-    return NextResponse.json(
+    return jsonResult(
       {
         message: "Appointment scheduled successfully",
-        appointment: data,
+        appointment: withPatientName(data),
       },
-      { status: 201, headers }
+      201,
     );
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to schedule appointment" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to schedule appointment");
   }
 }

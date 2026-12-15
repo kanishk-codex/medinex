@@ -27,17 +27,18 @@ export default function LogoutButton() {
   }
 
   return (
-    <div>
+    <div className="text-right">
       <button
+        type="button"
         onClick={handleLogout}
         disabled={loading}
-        className="bg-red-50 text-red-600 hover:bg-red-100 px-4 py-2 rounded-lg"
+        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-50"
       >
-        {loading ? "Signing out..." : "Logout"}
+        {loading ? "Signing out..." : "Log out"}
       </button>
 
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="mt-1 max-w-48 text-sm text-red-700">
           {error}
         </p>
       )}

@@ -11,6 +11,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
 import path from "node:path";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { acquireFileLock } from "../../../lib/lock";
+import { isMissingBinary, resolveTool } from "../../../lib/tools";
 
 
 const execute = promisify(execFile);
@@ -19,9 +23,9 @@ const MODEL_PATH = process.env.MEDINEX_WHISPER_MODEL_PATH || path.join(
   homedir(), "MedinexAI", "models", "ggml-base.bin"
 );
 
-const FFMPEG = process.env.MEDINEX_FFMPEG_PATH || "/opt/homebrew/bin/ffmpeg";
-const FFPROBE = process.env.MEDINEX_FFPROBE_PATH || "/opt/homebrew/bin/ffprobe";
-const WHISPER = process.env.MEDINEX_WHISPER_PATH || "/opt/homebrew/bin/whisper-cli";
+const FFMPEG = resolveTool(process.env.MEDINEX_FFMPEG_PATH, "/opt/homebrew/bin/ffmpeg", "ffmpeg");
+const FFPROBE = resolveTool(process.env.MEDINEX_FFPROBE_PATH, "/opt/homebrew/bin/ffprobe", "ffprobe");
+const WHISPER = resolveTool(process.env.MEDINEX_WHISPER_PATH, "/opt/homebrew/bin/whisper-cli", "whisper-cli");
 
 const headers = {
   "Cache-Control": "no-store",
@@ -32,6 +36,7 @@ let busy = false;
 export async function POST(request: Request) {
   let folder = "";
   let acquired = false;
+  let releaseLock: (() => Promise<void>) | null = null;
 
   try {
     const supabase = await createServerSupabase();
@@ -67,16 +72,6 @@ export async function POST(request: Request) {
       );
     }
 
-    if (busy) {
-      return NextResponse.json(
-        { error: "Another transcription is running" },
-        { status: 429, headers }
-      );
-    }
-
-    busy = true;
-    acquired = true;
-
     const formData = await request.formData();
 
     const audio = formData.get("audio");
@@ -101,6 +96,33 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unsupported language" },
         { status: 400, headers }
+      );
+    }
+
+    if (busy) {
+      return NextResponse.json(
+        { error: "Another transcription is running" },
+        { status: 429, headers }
+      );
+    }
+
+    busy = true;
+    acquired = true;
+    releaseLock = await acquireFileLock("transcribe", 8 * 60 * 1000);
+
+    if (!releaseLock) {
+      return NextResponse.json(
+        { error: "Another transcription is running" },
+        { status: 429, headers }
+      );
+    }
+
+    try {
+      await access(MODEL_PATH, constants.R_OK);
+    } catch {
+      return NextResponse.json(
+        { error: "Local transcription is not available on this server." },
+        { status: 503, headers }
       );
     }
 
@@ -141,32 +163,59 @@ export async function POST(request: Request) {
           maxBuffer: 4 * 1024 * 1024,
         }
       );
-    } catch {
+    } catch (err) {
+      if (isMissingBinary(err)) {
+        return NextResponse.json(
+          { error: "Local transcription is not available on this server." },
+          { status: 503, headers }
+        );
+      }
       return NextResponse.json({ error: "Unable to read this audio. Try a WAV, MP3, M4A or WebM recording." }, { status: 422, headers });
     }
 
-    const { stdout: duration } = await execute(FFPROBE, [
-      "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", wav,
-    ], { timeout: 10000 });
+    let duration = "";
+    try {
+      const probed = await execute(FFPROBE, [
+        "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", wav,
+      ], { timeout: 10000 });
+      duration = probed.stdout;
+    } catch (err) {
+      if (isMissingBinary(err)) {
+        return NextResponse.json(
+          { error: "Local transcription is not available on this server." },
+          { status: 503, headers }
+        );
+      }
+      throw err;
+    }
     if (!Number.isFinite(Number(duration)) || Number(duration) <= 0 || Number(duration) > 300) {
       return NextResponse.json({ error: "Choose a recording of five minutes or less." }, { status: 422, headers });
     }
 
-    // Run the actual local Whisper AI model.
-    await execute(
-      WHISPER,
-      [
-        "-m", MODEL_PATH,
-        "-f", wav,
-        "-l", String(language),
-        "-otxt",
-        "-of", output,
-      ],
-      {
-        timeout: 300000,
-        maxBuffer: 8 * 1024 * 1024,
+    try {
+      await execute(
+        WHISPER,
+        [
+          "-m", MODEL_PATH,
+          "-f", wav,
+          "-l", String(language),
+          "-otxt",
+          "-of", output,
+        ],
+        {
+          timeout: 300000,
+          maxBuffer: 8 * 1024 * 1024,
+        }
+      );
+    } catch (err) {
+      if (isMissingBinary(err)) {
+        return NextResponse.json(
+          { error: "Local transcription is not available on this server." },
+          { status: 503, headers }
+        );
       }
-    );
+      throw err;
+    }
 
     const transcript = (
       await readFile(output + ".txt", "utf8")
@@ -194,15 +243,15 @@ export async function POST(request: Request) {
     );
 
   } finally {
-    try {
-      if (folder) {
-        await rm(folder, {
-          recursive: true,
-          force: true,
-        });
-      }
-    } finally {
-      if (acquired) busy = false;
+    await releaseLock?.().catch(() => undefined);
+
+    if (folder) {
+      await rm(folder, {
+        recursive: true,
+        force: true,
+      }).catch(() => undefined);
     }
+
+    if (acquired) busy = false;
   }
 }

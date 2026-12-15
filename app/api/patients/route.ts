@@ -1,10 +1,9 @@
-
-import { NextResponse } from "next/server";
 import { createServerSupabase } from "../../../lib/server";
+import { databaseFailure, jsonError, jsonResult, readJson } from "../../../lib/http";
+import { sameOrigin } from "../../../lib/ids";
+import { parsePatient } from "../../../lib/patients";
 
-const headers = {
-  "Cache-Control": "no-store",
-};
+const JSON_LIMIT = 8_000;
 
 // Retrieve registered patients
 export async function GET() {
@@ -15,10 +14,7 @@ export async function GET() {
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
     const { data, error } = await supabase
@@ -28,22 +24,13 @@ export async function GET() {
       .order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json(
-        { error: "Unable to retrieve patients" },
-        { status: 500, headers }
-      );
+      return jsonError("Unable to retrieve patients", 500);
     }
 
-    return NextResponse.json(
-      { patients: data },
-      { headers }
-    );
+    return jsonResult({ patients: data });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Server error" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Server error");
   }
 }
 
@@ -56,82 +43,41 @@ export async function POST(request: Request) {
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (
-      request.headers.get("origin") !==
-      new URL(request.url).origin
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request origin" },
-        { status: 403, headers }
-      );
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
     }
 
-    const body = await request.json().catch(() => null);
+    const payload = await readJson(request, JSON_LIMIT);
+    if (!payload.ok) return payload.response;
 
-    const full_name =
-      typeof body?.full_name === "string"
-        ? body.full_name.trim()
-        : "";
+    const patientInput = parsePatient(payload.body);
 
-    const age = body?.age;
-    const gender = body?.gender;
-
-    const allowedGenders = [
-      "Male",
-      "Female",
-      "Other",
-      "Not specified",
-    ];
-
-    if (
-      full_name.length < 2 ||
-      full_name.length > 100 ||
-      !Number.isInteger(age) ||
-      age < 0 ||
-      age > 130 ||
-      !allowedGenders.includes(gender)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid patient information" },
-        { status: 400, headers }
-      );
+    if (!patientInput) {
+      return jsonError("Invalid patient information", 400);
     }
 
     const { data, error } = await supabase
       .from("patients")
-      .insert({
-        full_name,
-        age,
-        gender,
-      })
+      .insert(patientInput)
       .select("id, full_name, age, gender, created_at")
       .single();
 
     if (error) {
-      return NextResponse.json(
-        { error: "Unable to register patient" },
-        { status: 500, headers }
-      );
+      return databaseFailure(error, "Unable to register patient");
     }
 
-    return NextResponse.json(
+    return jsonResult(
       {
         message: "Patient registered successfully",
         patient: data,
       },
-      { status: 201, headers }
+      201,
     );
 
-  } catch {
-    return NextResponse.json(
-      { error: "Server error" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Server error");
   }
 }

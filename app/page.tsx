@@ -4,12 +4,21 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+type UpcomingAppointment = {
+  id: string;
+  appointment_at: string;
+  reason: string;
+  status: string;
+  patient_name: string;
+};
+
 type DashboardStats = {
   totalPatients: number;
   appointments: number;
   clinicalNotes: number;
   aiConsultations: number;
   database: string;
+  upcoming?: UpcomingAppointment[];
 };
 
 export default function Home() {
@@ -49,27 +58,27 @@ export default function Home() {
       status: loading
         ? "Loading..."
         : stats
-          ? "Database connected"
+          ? "Registered here"
           : "Unable to retrieve count",
       path: "/patients",
     },
-  {
-    name: "Appointments",
-    value: loading ? "..." : stats?.appointments ?? "—",
-    status: loading
-      ? "Loading..."
-      : stats
-        ? "Database connected"
-        : "Unable to retrieve count",
-    path: "/appointments",
-},
+    {
+      name: "Appointments",
+      value: loading ? "..." : stats?.appointments ?? "—",
+      status: loading
+        ? "Loading..."
+        : stats
+          ? "On the schedule"
+          : "Unable to retrieve count",
+      path: "/appointments",
+    },
     {
       name: "Clinical Notes",
       value: loading ? "..." : stats?.clinicalNotes ?? "—",
       status: loading
         ? "Loading..."
         : stats
-          ? "Database connected"
+          ? "Saved notes"
           : "Unable to retrieve count",
       path: "/records",
     },
@@ -152,24 +161,50 @@ export default function Home() {
         ))}
       </div>
 
-      <div className="bg-emerald-800 text-white p-8 rounded-xl mt-8">
+      <div className="mt-8 rounded-xl bg-white p-6 shadow-sm">
+        <h2 className="text-xl font-semibold">Next appointments</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          Scheduled, checked in, or in progress.
+        </p>
+        {loading ? (
+          <p role="status" className="mt-4 text-slate-500">Loading appointments...</p>
+        ) : !stats ? null : (stats.upcoming ?? []).length === 0 ? (
+          <p className="mt-4 text-slate-600">No open appointments.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {(stats.upcoming ?? []).map((appointment) => (
+              <li key={appointment.id} className="flex flex-wrap items-baseline justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <Link href="/appointments" className="font-semibold text-emerald-800 hover:underline">
+                    {appointment.patient_name || "Registered patient"}
+                  </Link>
+                  <p className="mt-1 text-sm text-slate-600">{appointment.reason}</p>
+                </div>
+                <p className="text-sm text-slate-600">
+                  {new Date(appointment.appointment_at).toLocaleString()}
+                  <span className="ml-2 rounded-lg bg-slate-100 px-2 py-1 text-slate-700">{appointment.status}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
-        <h2 className="text-2xl font-bold">
-          Medinex AI Scribe
+      <div className="mt-8 rounded-xl border-l-4 border-l-emerald-700 bg-white p-6">
+        <h2 className="text-xl font-semibold">
+          AI scribe
         </h2>
 
-        <p className="mt-3 text-emerald-100">
-          AI-powered clinical documentation
-          and consultation assistance.
+        <p className="mt-2 max-w-xl text-slate-600">
+          Transcribe a visit, check the wording, and save a SOAP draft.
         </p>
 
         <Link
           href="/scribe"
-          className="inline-block bg-white/20 hover:bg-white/30 px-6 py-3 rounded-lg mt-5"
+          className="mt-4 inline-block rounded-lg bg-emerald-700 px-5 py-3 text-white"
         >
-          Open AI Scribe
+          Open AI scribe
         </Link>
-
       </div>
 
       <div className="bg-white p-6 rounded-xl mt-8 shadow-sm">

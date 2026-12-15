@@ -44,20 +44,20 @@ export default function Login() {
   }
 
   return (
-    <section className="min-h-screen flex items-center justify-center bg-slate-100 p-6">
+    <section className="flex flex-1 items-center justify-center p-6">
 
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8">
+      <div className="w-full max-w-md rounded-2xl bg-white p-8">
 
-        <h1 className="text-3xl font-bold text-emerald-700">
-          MEDINEX
+        <h1 className="text-2xl font-semibold tracking-tight text-emerald-800">
+          Medinex
         </h1>
 
-        <h2 className="text-xl font-semibold mt-4">
+        <h2 className="mt-4 text-xl font-semibold">
           Sign in to your workspace
         </h2>
 
-        <p className="text-slate-500 text-sm mt-2">
-          Intelligent Healthcare Platform
+        <p className="mt-2 text-sm text-slate-600">
+          Use the email and password for this environment.
         </p>
 
         <form onSubmit={handleLogin} className="mt-8 space-y-5">

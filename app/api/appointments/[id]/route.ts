@@ -1,23 +1,12 @@
-
-import { NextResponse } from "next/server";
+import { APPOINTMENT_FIELDS, APPOINTMENT_JSON_LIMIT, parseAppointmentPatch } from "../../../../lib/appointments";
+import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../lib/http";
+import { isUuid, sameOrigin } from "../../../../lib/ids";
+import { withPatientName } from "../../../../lib/rows";
 import { createServerSupabase } from "../../../../lib/server";
 
 type Context = {
   params: Promise<{ id: string }>;
 };
-
-const headers = {
-  "Cache-Control": "no-store",
-};
-
-const statuses = [
-  "Scheduled",
-  "Checked In",
-  "In Progress",
-  "Completed",
-  "Cancelled",
-  "No Show",
-];
 
 export async function PATCH(
   request: Request,
@@ -32,78 +21,43 @@ export async function PATCH(
       await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers }
-      );
+      return jsonError("Unauthorized", 401);
     }
 
-    if (
-      request.headers.get("origin") !==
-      new URL(request.url).origin
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request origin" },
-        { status: 403, headers }
-      );
+    if (!sameOrigin(request)) {
+      return jsonError("Invalid request origin", 403);
     }
 
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid appointment ID" },
-        { status: 400, headers }
-      );
+    if (!isUuid(id)) {
+      return jsonError("Invalid appointment ID", 400);
     }
 
-    const body = await request.json().catch(() => null);
-    const status = body?.status;
+    const payload = await readJson(request, APPOINTMENT_JSON_LIMIT);
+    if (!payload.ok) return payload.response;
 
-    if (!statuses.includes(status)) {
-      return NextResponse.json(
-        { error: "Invalid appointment status" },
-        { status: 400, headers }
-      );
-    }
+    const parsed = parseAppointmentPatch(payload.body, Date.now());
+    if (!parsed.ok) return jsonError(parsed.error, 400);
 
     const { data, error } = await supabase
       .from("appointments")
-      .update({ status })
+      .update(parsed.update)
       .eq("id", id)
       .eq("created_by", user.id)
-      .select(`
-        id,
-        patient_id,
-        appointment_at,
-        reason,
-        status,
-        created_at,
-        patients(full_name)
-      `)
+      .select(APPOINTMENT_FIELDS)
       .maybeSingle();
 
     if (error) throw error;
 
     if (!data) {
-      return NextResponse.json(
-        { error: "Appointment not found" },
-        { status: 404, headers }
-      );
+      return jsonError("Appointment not found", 404);
     }
 
-    return NextResponse.json(
-      {
-        message: "Appointment updated successfully",
-        appointment: data,
-      },
-      { headers }
-    );
+    return jsonResult({
+      message: "Appointment updated successfully",
+      appointment: withPatientName(data),
+    });
 
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to update appointment" },
-      { status: 500, headers }
-    );
+  } catch (error) {
+    return databaseFailure(error, "Unable to update appointment");
   }
 }
