@@ -4,6 +4,7 @@ import { readJson } from "../../../lib/http";
 import { sameOrigin } from "../../../lib/ids";
 import { acquireFileLock } from "../../../lib/lock";
 import { isAllowedOllamaUrl, ollamaTransportMessage, readSoapPayload } from "../../../lib/ollama";
+import { enforceDoctor } from "../../../lib/guard";
 import { createServerSupabase } from "../../../lib/server";
 
 import { MAX_TRANSCRIPT_LENGTH, MIN_TRANSCRIPT_LENGTH } from "../../../lib/soap";
@@ -52,6 +53,9 @@ export async function POST(request: Request) {
         { status: 401, headers }
       );
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return NextResponse.json(

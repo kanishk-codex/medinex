@@ -49,3 +49,25 @@ export function databaseFailure(error: unknown, fallback: string) {
 
   return jsonError(fallback, 500);
 }
+
+const knownRpcMessages = [
+  "No patient account uses that email",
+  "No hospital uses that code",
+  "Enter the patient account email",
+  "Clinic is still under review",
+  "That membership is not in this hospital",
+  "Patient not found",
+  "Hospital not found",
+];
+
+export function rpcFailure(error: unknown, fallback: string) {
+  const message = error
+    && typeof error === "object"
+    && "message" in error
+    && typeof error.message === "string"
+    ? error.message
+    : "";
+  const known = knownRpcMessages.find((item) => message.includes(item));
+  if (known) return jsonError(known, 400);
+  return databaseFailure(error, fallback);
+}

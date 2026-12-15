@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { enforceDoctor } from "../../../lib/guard";
 import { createServerSupabase } from "../../../lib/server";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -50,6 +51,9 @@ export async function POST(request: Request) {
         { status: 401, headers }
       );
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (
       request.headers.get("origin") !==

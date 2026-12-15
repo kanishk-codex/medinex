@@ -1,3 +1,4 @@
+import { enforceDoctor } from "../../../../lib/guard";
 import { createServerSupabase } from "../../../../lib/server";
 import { databaseFailure, jsonError, jsonResult, readJson } from "../../../../lib/http";
 import { isUuid, sameOrigin } from "../../../../lib/ids";
@@ -25,6 +26,9 @@ export async function GET(
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!isUuid(id)) {
       return jsonError("Invalid patient ID", 400);
@@ -67,6 +71,9 @@ export async function PATCH(
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);
@@ -125,6 +132,9 @@ export async function DELETE(
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);

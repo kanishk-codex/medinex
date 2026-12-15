@@ -1,3 +1,4 @@
+import { enforceDoctor } from "../../../lib/guard";
 import { createServerSupabase } from "../../../lib/server";
 import { databaseFailure, jsonError, jsonResult, readJson } from "../../../lib/http";
 import { sameOrigin } from "../../../lib/ids";
@@ -16,6 +17,9 @@ export async function GET() {
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     const { data, error } = await supabase
       .from("patients")
@@ -45,6 +49,9 @@ export async function POST(request: Request) {
     if (authError || !user) {
       return jsonError("Unauthorized", 401);
     }
+
+    const denied = await enforceDoctor(supabase, user);
+    if (denied) return denied;
 
     if (!sameOrigin(request)) {
       return jsonError("Invalid request origin", 403);

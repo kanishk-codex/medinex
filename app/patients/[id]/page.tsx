@@ -51,6 +51,10 @@ export default function PatientProfile() {
   const [relatedError, setRelatedError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [linkAvailable, setLinkAvailable] = useState(false);
+  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
+  const [linkInput, setLinkInput] = useState("");
+  const [linking, setLinking] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,10 +69,11 @@ export default function PatientProfile() {
       setConfirmDelete(false);
 
       try {
-        const [patientResponse, appointmentResponse, recordResponse] = await Promise.all([
+        const [patientResponse, appointmentResponse, recordResponse, linkResponse] = await Promise.all([
           fetch(`/api/patients/${id}`, { cache: "no-store" }),
           fetch(`/api/appointments?patient_id=${id}`, { cache: "no-store" }),
           fetch(`/api/records?patient_id=${id}`, { cache: "no-store" }),
+          fetch(`/api/patients/${id}/account`, { cache: "no-store" }),
         ]);
 
         const data = await patientResponse.json();
@@ -82,6 +87,15 @@ export default function PatientProfile() {
           setName(data.patient.full_name);
           setAge(String(data.patient.age));
           setGender(data.patient.gender);
+        }
+
+        if (linkResponse.ok) {
+          const linkData = await linkResponse.json().catch(() => null);
+          if (!cancelled && linkData) {
+            setLinkAvailable(Boolean(linkData.available));
+            setLinkedEmail(typeof linkData.linked_email === "string" ? linkData.linked_email : null);
+            setLinkInput(typeof linkData.linked_email === "string" ? linkData.linked_email : "");
+          }
         }
 
         if (!appointmentResponse.ok || !recordResponse.ok) {
@@ -458,6 +472,82 @@ export default function PatientProfile() {
       <p className="mt-4 text-sm text-slate-600">
         Prescriptions and a separate medical history are not part of this workspace.
       </p>
+
+      {linkAvailable && (
+        <div className="mt-8 rounded-xl bg-white p-6">
+          <h3 className="text-lg font-semibold">Patient login</h3>
+          <p className="mt-2 text-sm text-slate-600">
+            {linkedEmail
+              ? `Linked to ${linkedEmail}. They can see visits and finalized notes.`
+              : "Link the email they use to sign in. They will see visits and finalized notes, not drafts."}
+          </p>
+          <form
+            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setLinking(true);
+              setError("");
+              setMessage("");
+              try {
+                const response = await fetch(`/api/patients/${id}/account`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ email: linkInput.trim() }),
+                });
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(body.error || "Unable to link the account");
+                setLinkedEmail(body.linked_email ?? linkInput.trim());
+                setMessage("Patient login linked.");
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Unable to link the account");
+              } finally {
+                setLinking(false);
+              }
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <label htmlFor="patient-login" className="mb-2 block text-sm font-medium">Account email</label>
+              <input
+                id="patient-login"
+                type="email"
+                required
+                value={linkInput}
+                onChange={(event) => setLinkInput(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 p-3"
+              />
+            </div>
+            <button type="submit" disabled={linking} className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white disabled:opacity-50">
+              {linking ? "Linking..." : "Link account"}
+            </button>
+            {linkedEmail && (
+              <button
+                type="button"
+                disabled={linking}
+                onClick={async () => {
+                  setLinking(true);
+                  setError("");
+                  setMessage("");
+                  try {
+                    const response = await fetch(`/api/patients/${id}/account`, { method: "DELETE" });
+                    const body = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(body.error || "Unable to remove the link");
+                    setLinkedEmail(null);
+                    setLinkInput("");
+                    setMessage("Patient login removed.");
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Unable to remove the link");
+                  } finally {
+                    setLinking(false);
+                  }
+                }}
+                className="min-h-11 rounded-lg border border-slate-300 px-4 disabled:opacity-50"
+              >
+                Remove link
+              </button>
+            )}
+          </form>
+        </div>
+      )}
 
       <div className="mt-8 rounded-xl border border-red-100 bg-white p-6">
         <h3 className="font-semibold">Delete patient</h3>
