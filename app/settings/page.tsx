@@ -25,6 +25,7 @@ export default function Settings() {
   const [rolesReady, setRolesReady] = useState(false);
   const [hospitalCode, setHospitalCode] = useState("");
   const [accountError, setAccountError] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [accountLoading, setAccountLoading] = useState(true);
   const [joined, setJoined] = useState(0);
   const [joinMessage, setJoinMessage] = useState("");
@@ -51,10 +52,12 @@ export default function Settings() {
           setHome(typeof body.home === "string" ? body.home : homeForRole(nextRole));
           setMemberships(Array.isArray(body.memberships) ? body.memberships : []);
           setHospital(body.hospital ?? null);
+          setWarnings(Array.isArray(body.warnings) ? body.warnings.filter((item: unknown) => typeof item === "string") : []);
           setRolesReady(body.unavailable !== true);
           setAccountError("");
           return;
         }
+        setWarnings([]);
         const { data, error: authError } = await createAuthClient().auth.getUser();
         if (!active) return;
         if (authError) {
@@ -64,7 +67,9 @@ export default function Settings() {
         setEmail(data.user?.email ?? "");
       })
       .catch(() => {
-        if (active) setAccountError("Unable to load the signed-in account.");
+        if (!active) return;
+        setWarnings([]);
+        setAccountError("Unable to load the signed-in account.");
       })
       .finally(() => {
         if (active) setAccountLoading(false);
@@ -173,6 +178,9 @@ export default function Settings() {
             <p className="mt-3 text-slate-600">
               Ask the hospital for its code, then request to join. They accept the request before your open appointments are included.
             </p>
+            {warnings.map((warning) => (
+              <p key={warning} role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{warning}</p>
+            ))}
             {memberships.length > 0 && (
               <ul className="mt-4 divide-y divide-slate-100">
                 {memberships.map((membership) => (
@@ -207,11 +215,16 @@ export default function Settings() {
         {role === "hospital" && (
           <section className="mt-6 rounded-xl bg-white p-6 shadow-sm">
             <h2 className="text-xl font-semibold">Hospital</h2>
-            <p className="mt-3 text-slate-600">
-              {hospital
-                ? `${hospital.name}${hospital.city ? `, ${hospital.city}` : ""}. ${status === "pending" ? "Waiting for an owner to approve this account." : "The join code is on the hospital page."}`
-                : "Hospital details appear here after the account is created."}
-            </p>
+            {warnings.map((warning) => (
+              <p key={warning} role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{warning}</p>
+            ))}
+            {hospital ? (
+              <p className="mt-3 text-slate-600">
+                {`${hospital.name}${hospital.city ? `, ${hospital.city}` : ""}. ${status === "pending" ? "Waiting for an owner to approve this account." : "The join code is on the hospital page."}`}
+              </p>
+            ) : warnings.length === 0 ? (
+              <p className="mt-3 text-slate-600">Hospital details appear here after the account is created.</p>
+            ) : null}
           </section>
         )}
 

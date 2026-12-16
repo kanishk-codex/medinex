@@ -58,6 +58,13 @@ export function doctorGuard(account: AccountSession) {
   return "allow" as const;
 }
 
+export function accountWarnings(input: { membershipFailed?: boolean; hospitalFailed?: boolean }) {
+  const warnings: string[] = [];
+  if (input.membershipFailed) warnings.push("Hospital memberships could not be loaded.");
+  if (input.hospitalFailed) warnings.push("Hospital details could not be loaded.");
+  return warnings;
+}
+
 export function interpretProfile(input: {
   role?: unknown;
   status?: unknown;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { asCount } from "../../lib/rows";
 
 type HospitalRow = {
   id: string;
@@ -22,14 +23,14 @@ type PersonRow = {
 };
 
 type Platform = {
-  summary: Record<string, number>;
+  summary: Record<string, unknown>;
   hospitals: HospitalRow[];
   people: PersonRow[];
 };
 
-function count(summary: Record<string, number> | null, key: string) {
-  const value = summary?.[key];
-  return typeof value === "number" ? value : "—";
+function count(summary: Record<string, unknown> | null, key: string) {
+  const value = asCount(summary?.[key]);
+  return value === null ? "—" : value;
 }
 
 function when(value: string) {
