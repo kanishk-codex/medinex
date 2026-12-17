@@ -1,4 +1,4 @@
-import { isMissingRelation, readProfile } from "../../../lib/account";
+import { accountWarnings, isMissingRelation, readProfile } from "../../../lib/account";
 import { jsonError, jsonResult } from "../../../lib/http";
 import type { WorkspaceHospital, WorkspaceMembership } from "../../../lib/roles";
 import { createServerSupabase } from "../../../lib/server";
@@ -26,6 +26,8 @@ export async function GET() {
     }
     let memberships: WorkspaceMembership[] = [];
     let hospital: WorkspaceHospital | null = null;
+    let membershipFailed = false;
+    let hospitalFailed = false;
 
     if (!account.unavailable && account.role === "doctor") {
       const membershipQuery = await supabase
@@ -33,6 +35,7 @@ export async function GET() {
         .select("hospital_id, status, hospitals(name, city)")
         .eq("doctor_id", user.id);
 
+      membershipFailed = Boolean(membershipQuery.error);
       if (!membershipQuery.error && membershipQuery.data) {
         memberships = membershipQuery.data.flatMap((row) => {
           if (typeof row.hospital_id !== "string" || typeof row.status !== "string") return [];
@@ -54,6 +57,7 @@ export async function GET() {
         .eq("owner_id", user.id)
         .maybeSingle();
 
+      hospitalFailed = Boolean(hospitalQuery.error);
       if (!hospitalQuery.error && hospitalQuery.data) {
         hospital = {
           id: hospitalQuery.data.id,
@@ -74,6 +78,7 @@ export async function GET() {
       unavailable: account.unavailable,
       memberships,
       hospital,
+      warnings: accountWarnings({ membershipFailed, hospitalFailed }),
     });
   } catch (error) {
     if (isMissingRelation(error as { code?: string; message?: string })) {

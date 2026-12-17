@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { doctorGuard, readProfile } from "../lib/account.ts";
+import { accountWarnings, doctorGuard, readProfile } from "../lib/account.ts";
 import {
   authPanels,
   effectiveRole,
@@ -34,6 +34,16 @@ function profileClient(result: {
     },
   } as unknown as SupabaseClient;
 }
+
+test("a failed hospital read is reported instead of an empty roster", () => {
+  assert.deepEqual(accountWarnings({}), []);
+  assert.deepEqual(accountWarnings({ membershipFailed: true }), [
+    "Hospital memberships could not be loaded.",
+  ]);
+  assert.deepEqual(accountWarnings({ hospitalFailed: true }), [
+    "Hospital details could not be loaded.",
+  ]);
+});
 
 test("public sign-up cannot request the owner role", () => {
   assert.equal(signupRole("owner"), null);

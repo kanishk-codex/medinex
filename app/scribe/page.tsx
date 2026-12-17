@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import ScribeDraft from "../../components/ScribeDraft";
+import { listOf } from "../../lib/rows";
 import { MAX_TRANSCRIPT_LENGTH, MIN_TRANSCRIPT_LENGTH, soapFields, type SoapNote } from "../../lib/soap";
 
 type Patient = {
@@ -100,7 +101,7 @@ export default function AIScribe() {
         }
 
         if (!cancelled && mountedRef.current) {
-          setPatients(data.patients);
+          setPatients(listOf<Patient>(data.patients));
         }
       } catch {
         if (!cancelled && mountedRef.current) {

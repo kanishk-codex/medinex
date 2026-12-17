@@ -10,7 +10,7 @@ import { acquireFileLock } from "../lib/lock.ts";
 import { matchesSearch, parseNoteCreate, parseNotePatch } from "../lib/notes.ts";
 import { isAllowedOllamaUrl, readSoapPayload } from "../lib/ollama.ts";
 import { parsePatient } from "../lib/patients.ts";
-import { embeddedName, postgresCode } from "../lib/rows.ts";
+import { asCount, embeddedName, listOf, postgresCode } from "../lib/rows.ts";
 
 const now = Date.parse("2026-12-14T19:00:30.000Z");
 const soon = new Date(now + 60 * 60 * 1000).toISOString();
@@ -209,6 +209,20 @@ test("security headers keep frames, objects, and remote scripts out", () => {
     development.find((header) => header.key === "Content-Security-Policy")?.value ?? "",
     /unsafe-eval/,
   );
+});
+
+test("lists and counts stay usable when a response is empty or numeric text", () => {
+  assert.deepEqual(listOf(null), []);
+  assert.deepEqual(listOf({ patients: [] }), []);
+  assert.deepEqual(listOf(["Ada"]), ["Ada"]);
+  assert.equal(asCount(3), 3);
+  assert.equal(asCount("4"), 4);
+  assert.equal(asCount(" 12 "), 12);
+  assert.equal(asCount(null), null);
+  assert.equal(asCount(""), null);
+  assert.equal(asCount("no"), null);
+  assert.equal(asCount(1.5), null);
+  assert.equal(asCount(-1), null);
 });
 
 test("a file lock is exclusive until release and can be replaced once stale", async () => {

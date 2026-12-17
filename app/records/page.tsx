@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { matchesSearch } from "../../lib/notes";
+import { listOf } from "../../lib/rows";
 import { soapFields } from "../../lib/soap";
 
 type Patient = {
@@ -49,6 +50,7 @@ export default function MedicalRecords() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [patientError, setPatientError] = useState("");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState("");
@@ -93,27 +95,32 @@ export default function MedicalRecords() {
             }),
           ]);
 
-        const patientData =
-          await patientResponse.json();
-
-        const recordData =
-          await recordResponse.json();
-
-        if (
-          !patientResponse.ok ||
-          !recordResponse.ok
-        ) {
-          throw new Error("Unable to load records");
-        }
+        const patientData = await patientResponse.json().catch(() => null);
+        const recordData = await recordResponse.json().catch(() => null);
 
         if (!cancelled) {
-          setPatients(patientData.patients);
-          setRecords(recordData.records);
-          setLoadError("");
+          if (patientResponse.ok) {
+            setPatients(listOf<Patient>(patientData?.patients));
+            setPatientError("");
+          } else {
+            setPatients([]);
+            setPatientError("Unable to load patients.");
+          }
+
+          if (recordResponse.ok) {
+            setRecords(listOf<ClinicalRecord>(recordData?.records));
+            setLoadError("");
+          } else {
+            setRecords([]);
+            setLoadError("Unable to load clinical notes.");
+          }
         }
 
       } catch {
-        if (!cancelled) setLoadError("Unable to load clinical information.");
+        if (!cancelled) {
+          setPatientError("Unable to load patients.");
+          setLoadError("Unable to load clinical notes.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -222,8 +229,8 @@ export default function MedicalRecords() {
           ...(finalize ? { status: "Finalized" } : {}),
         }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to update the note");
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.record?.id) throw new Error(data?.error || "Unable to update the note");
       setRecords((previous) => previous.map((record) => record.id === data.record.id ? data.record : record));
       setEditingId("");
       setActionMessage(finalize ? "Clinical note finalized." : "Clinical note updated.");
@@ -247,14 +254,15 @@ export default function MedicalRecords() {
         headers: action === "delete" ? undefined : { "Content-Type": "application/json" },
         body: action === "delete" ? undefined : JSON.stringify({ status: "Finalized" }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to update the note");
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Unable to update the note");
 
       if (action === "delete") {
         setRecords((previous) => previous.filter((record) => record.id !== id));
         if (expanded === id) setOverride({ query: recordQuery, value: "" });
         setActionMessage("Draft deleted.");
       } else {
+        if (!data?.record?.id) throw new Error("Unable to update the note");
         setRecords((previous) => previous.map((record) => record.id === data.record.id ? data.record : record));
         setActionMessage("Clinical note finalized.");
       }
@@ -296,6 +304,12 @@ export default function MedicalRecords() {
       <p className="mt-4 bg-amber-50 text-amber-800 text-sm rounded-lg p-3">
         Development environment — fictional clinical data only.
       </p>
+
+      {patientError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {patientError}
+        </p>
+      )}
 
       {loadError && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
@@ -464,11 +478,11 @@ export default function MedicalRecords() {
             </p>
           )}
 
-          {!loading && !loadError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
+          {!loading && !patientError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
             <p className="text-sm text-slate-600">That patient is not in this workspace.</p>
           )}
 
-          {!loading && !loadError && patients.length === 0 && (
+          {!loading && !patientError && patients.length === 0 && (
             <p className="text-sm text-slate-600">
               <Link href="/patients" className="text-emerald-800 underline">
                 Register a patient

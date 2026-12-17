@@ -19,3 +19,18 @@ export function postgresCode(error: unknown) {
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" ? code : "";
 }
+
+export function listOf<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+
+export function asCount(value: unknown): number | null {
+  const number = typeof value === "number"
+    ? value
+    : typeof value === "string" && value.trim() !== ""
+      ? Number(value.trim())
+      : Number.NaN;
+
+  if (!Number.isFinite(number) || !Number.isInteger(number) || number < 0) return null;
+  return number;
+}

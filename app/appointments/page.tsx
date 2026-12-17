@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { listOf } from "../../lib/rows";
 import { isUpcomingSlot, isWithinHorizon, toDateTimeLocalValue, MAX_SLOT_HORIZON_MS } from "../../lib/schedule";
 
 type Patient = {
@@ -46,6 +47,7 @@ export default function Appointments() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [patientError, setPatientError] = useState("");
   const [filter, setFilter] = useState("All");
   const [rescheduleId, setRescheduleId] = useState("");
   const [rescheduleAt, setRescheduleAt] = useState("");
@@ -80,25 +82,32 @@ export default function Appointments() {
             }),
           ]);
 
-        const patientData = await patientResponse.json();
-        const appointmentData =
-          await appointmentResponse.json();
-
-        if (
-          !patientResponse.ok ||
-          !appointmentResponse.ok
-        ) {
-          throw new Error("Unable to load information");
-        }
+        const patientData = await patientResponse.json().catch(() => null);
+        const appointmentData = await appointmentResponse.json().catch(() => null);
 
         if (!cancelled) {
-          setPatients(patientData.patients);
-          setAppointments(appointmentData.appointments);
-          setLoadError("");
+          if (patientResponse.ok) {
+            setPatients(listOf<Patient>(patientData?.patients));
+            setPatientError("");
+          } else {
+            setPatients([]);
+            setPatientError("Unable to load patients.");
+          }
+
+          if (appointmentResponse.ok) {
+            setAppointments(listOf<Appointment>(appointmentData?.appointments));
+            setLoadError("");
+          } else {
+            setAppointments([]);
+            setLoadError("Unable to load appointments.");
+          }
         }
 
       } catch {
-        if (!cancelled) setLoadError("Unable to load appointment information.");
+        if (!cancelled) {
+          setPatientError("Unable to load patients.");
+          setLoadError("Unable to load appointments.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -296,6 +305,12 @@ export default function Appointments() {
         Development environment — fictional data only.
       </p>
 
+      {patientError && (
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
+          {patientError}
+        </p>
+      )}
+
       {loadError && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
           {loadError}
@@ -419,11 +434,11 @@ export default function Appointments() {
             </p>
           )}
 
-          {!loading && !loadError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
+          {!loading && !patientError && requestedPatient && !patients.some((patient) => patient.id === requestedPatient) && (
             <p className="text-sm text-slate-600">That patient is not in this workspace.</p>
           )}
 
-          {!loading && !loadError && patients.length === 0 && (
+          {!loading && !patientError && patients.length === 0 && (
             <p className="text-sm text-slate-600">
               <Link href="/patients" className="text-emerald-800 underline">
                 Register a patient

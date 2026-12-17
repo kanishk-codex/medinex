@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { listOf } from "../../lib/rows";
 
 type Patient = {
   id: string;
@@ -42,7 +43,7 @@ export default function Patients() {
         }
 
         if (!cancelled) {
-          setPatients(data.patients);
+          setPatients(listOf<Patient>(data.patients));
           setLoadError("");
         }
 
@@ -113,7 +114,7 @@ export default function Patients() {
 
   const filteredPatients = patients.filter((patient) =>
     patient.full_name
-      .toLowerCase()
+      ?.toLowerCase()
       .includes(search.toLowerCase())
   );
 
@@ -263,10 +264,10 @@ export default function Patients() {
 
               <thead>
                 <tr className="bg-slate-100">
-                  <th className="p-3">Name</th>
-                  <th className="p-3">Age</th>
-                  <th className="p-3">Gender</th>
-                  <th className="p-3">Registered</th>
+                  <th scope="col" className="p-3">Name</th>
+                  <th scope="col" className="p-3">Age</th>
+                  <th scope="col" className="p-3">Gender</th>
+                  <th scope="col" className="p-3">Registered</th>
                 </tr>
               </thead>
 

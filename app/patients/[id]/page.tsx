@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { listOf } from "../../../lib/rows";
 
 type Patient = {
   id: string;
@@ -48,7 +49,8 @@ export default function PatientProfile() {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [relatedError, setRelatedError] = useState("");
+  const [appointmentNote, setAppointmentNote] = useState("");
+  const [recordNote, setRecordNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [linkAvailable, setLinkAvailable] = useState(false);
@@ -62,7 +64,8 @@ export default function PatientProfile() {
     async function loadPatient() {
       setLoading(true);
       setError("");
-      setRelatedError("");
+      setAppointmentNote("");
+      setRecordNote("");
       setAppointments([]);
       setRecords([]);
       setEditing(false);
@@ -98,21 +101,25 @@ export default function PatientProfile() {
           }
         }
 
-        if (!appointmentResponse.ok || !recordResponse.ok) {
-          if (!cancelled) setRelatedError("Appointments or notes could not be loaded.");
-          return;
-        }
+        const appointmentData = await appointmentResponse.json().catch(() => null);
+        const recordData = await recordResponse.json().catch(() => null);
 
-        try {
-          const appointmentData = await appointmentResponse.json();
-          const recordData = await recordResponse.json();
-
-          if (!cancelled) {
-            setAppointments(appointmentData.appointments ?? []);
-            setRecords(recordData.records ?? []);
+        if (!cancelled) {
+          if (appointmentResponse.ok) {
+            setAppointments(listOf<Appointment>(appointmentData?.appointments));
+            setAppointmentNote("");
+          } else {
+            setAppointments([]);
+            setAppointmentNote("Appointments could not be loaded.");
           }
-        } catch {
-          if (!cancelled) setRelatedError("Appointments or notes could not be loaded.");
+
+          if (recordResponse.ok) {
+            setRecords(listOf<ClinicalRecord>(recordData?.records));
+            setRecordNote("");
+          } else {
+            setRecords([]);
+            setRecordNote("Notes could not be loaded.");
+          }
         }
 
       } catch (err) {
@@ -421,16 +428,12 @@ export default function PatientProfile() {
         ))}
       </div>
 
-      {relatedError && (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-700">
-          {relatedError}
-        </p>
-      )}
-
       <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="rounded-xl bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold">Appointments</h3>
-          {appointments.length === 0 ? (
+          {appointmentNote ? (
+            <p role="alert" className="mt-3 text-red-700">{appointmentNote}</p>
+          ) : appointments.length === 0 ? (
             <p className="mt-3 text-slate-600">No appointments yet.</p>
           ) : (
             <ul className="mt-4 space-y-3">
@@ -447,7 +450,9 @@ export default function PatientProfile() {
 
         <div className="rounded-xl bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold">Clinical notes</h3>
-          {records.length === 0 ? (
+          {recordNote ? (
+            <p role="alert" className="mt-3 text-red-700">{recordNote}</p>
+          ) : records.length === 0 ? (
             <p className="mt-3 text-slate-600">No clinical notes yet.</p>
           ) : (
             <ul className="mt-4 space-y-3">
